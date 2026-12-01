@@ -326,11 +326,14 @@ def fill_tables(
         for j in range(y.end + 1):
             for state in State:
                 cell = Cell(state, i, j)
+
                 for previous, added in moves_into(x, y, cell, scheme):
                     candidate = tables[previous.state][previous.x][previous.y] + added
+
                     if candidate > tables[state][i][j]:
                         tables[state][i][j] = candidate
                         backpointers[cell] = previous
+
     return tables, backpointers
 
 
@@ -340,26 +343,32 @@ def traceback(
     """Follow the backpointers from the end cell back to the start cell."""
     columns_reversed: list[Column] = []
     cell = Cell(State.MATCH, x.end, y.end)
+
     while cell != START_CELL:
         previous = backpointers[cell]
         uses_x = cell.state is not State.GAP_VS_Y
         uses_y = cell.state is not State.X_VS_GAP
+
         if (cell.x, cell.y) != (x.end, y.end):
             columns_reversed.append(
                 Column(cell.x if uses_x else None, cell.y if uses_y else None)
             )
+
         # A move along a skip edge passes over the vertices between its ends.
         if uses_y:
             columns_reversed.extend(
                 Column(None, vertex, passed_over=True)
                 for vertex in range(cell.y - 1, previous.y, -1)
             )
+
         if uses_x:
             columns_reversed.extend(
                 Column(vertex, None, passed_over=True)
                 for vertex in range(cell.x - 1, previous.x, -1)
             )
+
         cell = previous
+
     return tuple(reversed(columns_reversed))
 
 
@@ -371,9 +380,6 @@ def align_graphs(
     return Alignment(score=best, columns=traceback(x, y, backpointers))
 
 
-# ----------------------------------------------------------------------------
-# Ancestor reconstruction: the graph of the parent node
-# ----------------------------------------------------------------------------
 class Support(StrEnum):
     """What the alignment says about one vertex of the parent graph."""
 
@@ -397,6 +403,7 @@ def build_ancestor(
             x_states, y_states = x.states[column.x], y.states[column.y]
             states.append(x_states & y_states or x_states | y_states)  # Fitch parsimony
             support.append(Support.BOTH)
+
         else:
             child, vertex = (x, column.x) if column.x is not None else (y, column.y)
             assert vertex is not None
@@ -412,12 +419,14 @@ def build_ancestor(
     def is_passed_over(vertex: VertexId) -> bool:
         if vertex in (parent.START, parent.end):
             return False
+
         return support[vertex - 1] is Support.PASSED_OVER
 
     def connect(source: VertexId, target: VertexId, weight: Weight) -> None:
         """Edges entering or leaving a passed-over fragment are recorded as unused."""
         if is_passed_over(source) != is_passed_over(target):
             parent.add_edge(source, target, weight + scheme.unused_weight, used=False)
+
         else:
             parent.add_edge(source, target, weight)
 
@@ -429,11 +438,14 @@ def build_ancestor(
     # kinds of run touch, one around the whole stretch.
     for first, last in _runs(support, {Support.ONE_CHILD}):
         connect(first - 1, last + 1, scheme.skip_weight)
+
     for first, last in _runs(support, {Support.PASSED_OVER}):
         connect(first - 1, last + 1, scheme.bypass_weight)
+
     for first, last in _runs(support, {Support.ONE_CHILD, Support.PASSED_OVER}):
         if not parent.has_edge(first - 1, last + 1):
             connect(first - 1, last + 1, scheme.skip_weight)
+
     return parent
 
 
@@ -441,17 +453,18 @@ def _runs(support: Sequence[Support], kinds: set[Support]) -> list[tuple[VertexI
     """Maximal runs ``(first, last)`` of vertices whose support is in ``kinds``."""
     runs = []
     vertex = 1
+
     for in_run, group in groupby(support, key=lambda kind: kind in kinds):
         length = sum(1 for _ in group)
+
         if in_run:
             runs.append((vertex, vertex + length - 1))
+
         vertex += length
+
     return runs
 
 
-# ----------------------------------------------------------------------------
-# Progressive addition of new sequences to one target node (Fig. 2)
-# ----------------------------------------------------------------------------
 @dataclass(frozen=True, slots=True)
 class ProgressiveStep:
     name: str
@@ -469,17 +482,16 @@ def add_queries(
     new parent p_n, against which the next query is aligned."""
     steps = []
     current = target
+
     for name, sequence in queries.items():
         query = SequenceGraph.from_sequence(sequence, name)
         alignment = align_graphs(current, query, scheme)
         current = build_ancestor(current, query, alignment, scheme)
         steps.append(ProgressiveStep(name, query, alignment, current))
+
     return steps
 
 
-# ----------------------------------------------------------------------------
-# Display
-# ----------------------------------------------------------------------------
 IUPAC_CODES: dict[States, str] = {
     frozenset(states): code
     for states, code in {
@@ -492,6 +504,7 @@ IUPAC_CODES: dict[States, str] = {
 def iupac_code(states: States) -> str:
     if len(states) == 1:
         return next(iter(states))
+
     return IUPAC_CODES.get(states, "N")
 
 
@@ -506,6 +519,7 @@ def format_alignment(
     def character(graph: SequenceGraph, vertex: VertexId | None, column: Column) -> str:
         if vertex is None:
             return "-"
+
         code = iupac_code(graph.states[vertex])
         return code.lower() if column.passed_over else code
 
@@ -524,9 +538,6 @@ def format_msa(graph: SequenceGraph, ancestor_name: str = "anc") -> str:
     return "\n".join(lines)
 
 
-# ----------------------------------------------------------------------------
-# Demo
-# ----------------------------------------------------------------------------
 def main() -> None:
     a, b, c = (
         SequenceGraph.from_sequence(sequence, name)
