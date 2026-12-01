@@ -1,0 +1,1454 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PAGAN Alignment Explorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: a lab-bench stepper. Inputs, guide tree and the ordered step list sit in a
+   left rail; the stage shows the current step as paper-style figures plus an inspector. */
+:root {
+  --bg: #F2F4F7;
+  --surface: #FFFFFF;
+  --surface-2: #E8ECF2;
+  --ink: #111722;
+  --ink-2: #384255;
+  --muted: #5A6477;
+  --faint: #97A1B2;
+  --line: #D3D9E3;
+  --accent: #B8195A;
+  --on-accent: #FFFFFF;
+  --accent-soft: rgba(184, 25, 90, 0.10);
+  --skip: #5443C6;
+  --skip-soft: rgba(84, 67, 198, 0.10);
+  --warn: #A86C0C;
+  --warn-soft: rgba(214, 150, 30, 0.15);
+  --passed: #DCE1E9;
+  --nt-a: #19864A;
+  --nt-c: #1E5BCB;
+  --nt-g: #A85F00;
+  --nt-t: #C92C29;
+  --nt-amb: #7243AF;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color-scheme: light;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E1219; --surface: #151B25; --surface-2: #1D2532; --ink: #E6EAF1; --ink-2: #C2C9D6;
+    --muted: #98A2B4; --faint: #5F6A7B; --line: #2A3342; --accent: #FF5A92; --on-accent: #1A0610;
+    --accent-soft: rgba(255, 90, 146, 0.15); --skip: #A397FF; --skip-soft: rgba(163, 151, 255, 0.14);
+    --warn: #E9B04B; --warn-soft: rgba(233, 176, 75, 0.14); --passed: #2B3341;
+    --nt-a: #4FCB7E; --nt-c: #6E9EFF; --nt-g: #F2A53E; --nt-t: #FF6E68; --nt-amb: #BC98F7;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E1219; --surface: #151B25; --surface-2: #1D2532; --ink: #E6EAF1; --ink-2: #C2C9D6;
+  --muted: #98A2B4; --faint: #5F6A7B; --line: #2A3342; --accent: #FF5A92; --on-accent: #1A0610;
+  --accent-soft: rgba(255, 90, 146, 0.15); --skip: #A397FF; --skip-soft: rgba(163, 151, 255, 0.14);
+  --warn: #E9B04B; --warn-soft: rgba(233, 176, 75, 0.14); --passed: #2B3341;
+  --nt-a: #4FCB7E; --nt-c: #6E9EFF; --nt-g: #F2A53E; --nt-t: #FF6E68; --nt-amb: #BC98F7;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 15px/1.55 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 3rem;
+}
+[hidden] { display: none !important; }
+.page { max-width: 1440px; margin: 0 auto; }
+
+/* Masthead */
+.masthead { padding-block: 2rem 1.75rem; display: grid; gap: .55rem; }
+.eyebrow { font: 500 .72rem/1.3 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { font: 700 clamp(1.75rem, 2.4vw + .9rem, 2.55rem)/1.08 var(--font-display); letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
+h1 .seq { font-family: var(--font-mono); font-weight: 600; font-size: .62em; letter-spacing: .04em; color: var(--muted); vertical-align: .2em; margin-left: .35em; white-space: nowrap; }
+h1 .seq b { font-weight: 700; }
+.lede { max-width: 70ch; color: var(--ink-2); margin: 0; }
+
+/* Workspace */
+.workspace { display: grid; grid-template-columns: 292px minmax(0, 1fr); gap: 2rem; align-items: start; }
+.rail {
+  position: sticky; top: calc(env(safe-area-inset-top, 0px) + 1rem);
+  max-height: calc(100vh - 2rem); overflow: auto; padding-right: .35rem;
+  display: grid; align-content: start;
+}
+@media (max-width: 980px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .rail { position: static; max-height: none; overflow: visible; padding-right: 0; }
+}
+.rail-section { padding-block: 1rem; border-top: 1px solid var(--line); display: grid; gap: .6rem; }
+.rail-section:first-child { border-top: 0; padding-top: 0; }
+.rail-title { font: 600 .7rem/1.2 var(--font-mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0; }
+
+label.field { display: grid; gap: .25rem; font-size: .8rem; color: var(--muted); }
+input[type="text"], input[type="number"], select {
+  font: inherit; font-size: .9rem; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 7px; padding: .38rem .5rem; min-width: 0; width: 100%;
+}
+input:focus-visible, select:focus-visible, button:focus-visible, .step-btn:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+.seq-list { display: grid; gap: .4rem; }
+.seq-row { display: grid; grid-template-columns: 3.3rem minmax(0, 1fr) 2rem; gap: .4rem; align-items: center; }
+.seq-row input.name { font: 600 .85rem var(--font-display); }
+.seq-row input.seq { font: 500 .88rem var(--font-mono); text-transform: uppercase; letter-spacing: .06em; }
+.seq-row input[aria-invalid="true"] { border-color: var(--accent); }
+.form-msg { font-size: .8rem; color: var(--accent); margin: 0; }
+.form-hint { font-size: .78rem; color: var(--muted); margin: 0; }
+
+.btn {
+  font: 500 .84rem/1 var(--font-body); color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 7px; padding: .5rem .72rem; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--faint); }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.icon { width: 2rem; height: 2rem; padding: 0; }
+.btn.icon svg { width: 14px; height: 14px; fill: currentColor; }
+.btn.ghost { background: transparent; }
+
+details.params summary { cursor: pointer; font-size: .85rem; color: var(--ink-2); }
+.param-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem .6rem; margin-top: .6rem; }
+.param-grid .sub { grid-column: 1 / -1; font: 600 .68rem/1.2 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-top: .3rem; }
+
+.tree-svg { width: 100%; height: auto; display: block; }
+.tree-line { stroke: var(--faint); stroke-width: 1.5; fill: none; }
+.tree-line.hot { stroke: var(--accent); stroke-width: 2.2; }
+.tree-line.done { stroke: var(--ink-2); }
+.tree-node { fill: var(--surface); stroke: var(--faint); stroke-width: 1.5; }
+.tree-node.done { stroke: var(--ink-2); fill: var(--ink-2); }
+.tree-node.hot { fill: var(--accent); stroke: var(--accent); }
+.tree-leaf { font: 600 12px var(--font-display); fill: var(--ink); }
+.tree-anc { font: 500 10.5px var(--font-mono); fill: var(--muted); }
+.tree-anc.hot { fill: var(--accent); font-weight: 700; }
+
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: .1rem; }
+.step-group { font: 600 .8rem/1.3 var(--font-display); color: var(--ink); padding: .65rem .5rem .2rem; }
+.step-group:first-child { padding-top: 0; }
+.step-group .mono { font-family: var(--font-mono); font-weight: 500; color: var(--muted); font-size: .74rem; }
+.step-btn {
+  all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 1.9rem 1fr;
+  padding: .36rem .5rem; border-radius: 7px; cursor: pointer; color: var(--ink-2); font-size: .87rem; line-height: 1.35;
+}
+.step-btn .num { font: 500 .74rem/1.75 var(--font-mono); color: var(--faint); font-variant-numeric: tabular-nums; }
+.step-btn:hover { background: var(--surface-2); }
+.step-btn[aria-current="step"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); font-weight: 500; }
+.step-btn[aria-current="step"] .num { color: var(--accent); font-weight: 600; }
+
+/* Stage */
+.stage { display: grid; gap: 1.25rem; min-width: 0; }
+.step-head { display: grid; gap: .45rem; }
+.step-head h2 { font: 600 1.6rem/1.15 var(--font-display); margin: 0; letter-spacing: -0.012em; text-wrap: balance; }
+.narrative { max-width: 74ch; color: var(--ink-2); display: grid; gap: .55rem; }
+.narrative p { margin: 0; }
+.mono { font-family: var(--font-mono); font-size: .92em; }
+.fig { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; display: grid; gap: .8rem; min-width: 0; }
+.fig-title { font: 600 .7rem/1.2 var(--font-mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 1rem; align-items: start; }
+@media (max-width: 1240px) { .split { grid-template-columns: minmax(0, 1fr); } }
+.scroll-x { overflow-x: auto; min-width: 0; }
+.scroll-x > svg { display: block; max-width: none; }
+.toolbar { display: flex; flex-wrap: wrap; gap: .7rem 1rem; align-items: center; justify-content: space-between; }
+.step-nav { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding-top: .25rem; }
+.kbd-hint { font-size: .78rem; color: var(--muted); }
+kbd { font: 500 .72rem var(--font-mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 .3rem; background: var(--surface); }
+
+/* Player and segmented control */
+.player { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.player input[type="range"] { width: 150px; accent-color: var(--accent); }
+.counter { font: 500 .78rem var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; min-width: 7.2rem; }
+.player select { width: auto; font-size: .8rem; padding: .3rem .4rem; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex-wrap: wrap; }
+.seg button { font: 500 .8rem var(--font-body); color: var(--ink-2); background: var(--surface); border: 0; padding: .4rem .62rem; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.seg .g { font-family: var(--font-mono); }
+
+/* Sequence graphs (SVG) */
+.edge { stroke: var(--ink-2); stroke-width: 1.4; fill: none; }
+.edge.skip { stroke: var(--skip); }
+.edge.unused { stroke: var(--faint); stroke-dasharray: 3 3; }
+.edge.on-path { stroke: var(--accent); stroke-width: 2.3; }
+.edge.unused.on-path { stroke-dasharray: 4 2; }
+.edge-label { font: 600 10px var(--font-mono); fill: var(--skip); }
+.edge-label.unused { fill: var(--muted); }
+.edge-label.on-path { fill: var(--accent); }
+.edge-note { font: 700 13px var(--font-mono); fill: var(--muted); }
+.vx { fill: var(--surface); stroke: var(--ink-2); stroke-width: 1.4; }
+.vx.one { stroke: var(--warn); stroke-dasharray: 3.2 2.2; stroke-width: 1.7; }
+.vx.passed { fill: var(--passed); stroke: var(--faint); }
+.vx.term { fill: var(--surface-2); stroke: var(--faint); }
+.vx.on-path { stroke: var(--accent); stroke-width: 2.3; stroke-dasharray: none; }
+.vx.hot { stroke: var(--accent); stroke-width: 2.6; stroke-dasharray: none; }
+.vx-letter { font: 700 13px var(--font-mono); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.vx-term { font: 500 10px var(--font-mono); fill: var(--muted); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.vx-index { font: 400 9px var(--font-mono); fill: var(--faint); pointer-events: none; }
+.row-name { font: 600 14px var(--font-display); fill: var(--ink); }
+.row-role { font: 500 9.5px var(--font-mono); fill: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+.rule { stroke: var(--line); stroke-dasharray: 2 4; }
+.nt-A { fill: var(--nt-a); } .nt-C { fill: var(--nt-c); } .nt-G { fill: var(--nt-g); } .nt-T { fill: var(--nt-t); }
+.nt-amb { fill: var(--nt-amb); }
+.band { fill: transparent; cursor: pointer; }
+.band.one { fill: var(--warn-soft); }
+.band.passed { fill: var(--passed); fill-opacity: .55; }
+.band:hover { stroke: var(--faint); stroke-width: 1; }
+.band.sel { stroke: var(--accent); stroke-width: 1.6; }
+
+.mk-ink { fill: var(--ink-2); } .mk-skip { fill: var(--skip); } .mk-accent { fill: var(--accent); } .mk-faint { fill: var(--faint); }
+
+/* DP matrix */
+.cell { fill: var(--surface); stroke: var(--line); stroke-width: 1; }
+.cell.empty { fill: var(--bg); }
+.cell.filled { cursor: pointer; }
+.cell.filled:hover { stroke: var(--faint); }
+.cell.path { fill: var(--accent-soft); }
+.cell.current { stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 3 2; }
+.cell.focus, .cell.focus:hover { stroke: var(--accent); stroke-width: 2.4; stroke-dasharray: none; }
+.cell-val { font: 500 12.5px var(--font-mono); fill: var(--ink); text-anchor: middle; font-variant-numeric: tabular-nums; pointer-events: none; }
+.cell-val.inf { fill: var(--faint); font-weight: 400; }
+.cell-tag { font: 600 9.5px var(--font-mono); fill: var(--muted); pointer-events: none; }
+.mv { stroke: var(--faint); stroke-width: 1.3; fill: none; pointer-events: none; }
+.mv.skip { stroke: var(--skip); stroke-dasharray: 4 3; stroke-width: 1.7; }
+.mv.win { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: none; }
+.trace { stroke: var(--accent); stroke-width: 2.6; fill: none; pointer-events: none; }
+.trace.jump { stroke-dasharray: 5 3; }
+.axis-title { font: 600 12px var(--font-display); fill: var(--ink-2); }
+.axis-sub { font: 400 10px var(--font-mono); fill: var(--muted); }
+
+.legend { display: flex; flex-wrap: wrap; gap: .45rem 1.2rem; font-size: .79rem; color: var(--muted); }
+.legend > span { display: inline-flex; align-items: center; gap: .4rem; }
+.legend svg { flex: none; overflow: visible; }
+
+/* Inspector */
+.inspector { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; display: grid; gap: .85rem; font-size: .88rem; min-width: 0; align-content: start; }
+.insp-head { display: grid; gap: .2rem; }
+.insp-head strong { font: 600 1.02rem/1.25 var(--font-display); }
+.insp-sub { color: var(--muted); font-size: .82rem; }
+.insp-block { display: grid; gap: .3rem; }
+.insp-block h4 { margin: 0; font: 600 .78rem/1.3 var(--font-body); color: var(--ink); display: flex; justify-content: space-between; gap: .5rem; }
+.insp-block h4 .best { font-family: var(--font-mono); color: var(--ink-2); font-weight: 600; }
+.cand { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr) auto; gap: .05rem .5rem; padding: .3rem .45rem; border-radius: 6px; font: 400 .76rem/1.35 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.cand.win { background: var(--accent-soft); color: var(--ink); }
+.cand .why { grid-column: 2 / 3; color: var(--muted); font-size: .7rem; }
+.cand .tot { text-align: right; font-weight: 600; }
+.cand .from { white-space: nowrap; }
+.insp-note { color: var(--muted); font-size: .78rem; margin: 0; }
+.insp-empty { color: var(--muted); margin: 0; }
+.chip { display: inline-flex; align-items: center; gap: .3rem; padding: .05rem .45rem; border-radius: 999px; font: 500 .7rem/1.6 var(--font-mono); border: 1px solid var(--line); color: var(--ink-2); white-space: nowrap; }
+.chip.skip { color: var(--skip); border-color: var(--skip); }
+.chip.warn { color: var(--warn); border-color: var(--warn); }
+.chip.passed { background: var(--passed); border-color: var(--passed); }
+.chip.accent { color: var(--accent); border-color: var(--accent); }
+.vchip { font: 700 .86rem var(--font-mono); }
+.vchip.A { color: var(--nt-a); } .vchip.C { color: var(--nt-c); } .vchip.G { color: var(--nt-g); } .vchip.T { color: var(--nt-t); } .vchip.amb { color: var(--nt-amb); }
+
+/* Alignment grids */
+.msa { display: grid; gap: 3px; width: max-content; }
+.msa-row { display: grid; gap: 3px; align-items: center; }
+.msa-name { font: 600 .82rem var(--font-display); color: var(--ink-2); padding-right: .5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msa-cell { height: 26px; width: 26px; display: grid; place-items: center; border-radius: 4px; font: 700 13.5px/1 var(--font-mono); }
+.msa-cell.A { color: var(--nt-a); background: color-mix(in srgb, var(--nt-a) 13%, transparent); }
+.msa-cell.C { color: var(--nt-c); background: color-mix(in srgb, var(--nt-c) 13%, transparent); }
+.msa-cell.G { color: var(--nt-g); background: color-mix(in srgb, var(--nt-g) 13%, transparent); }
+.msa-cell.T { color: var(--nt-t); background: color-mix(in srgb, var(--nt-t) 13%, transparent); }
+.msa-cell.amb { color: var(--nt-amb); background: color-mix(in srgb, var(--nt-amb) 13%, transparent); }
+.msa-cell.gap { color: var(--faint); background: transparent; }
+.msa-cell.lower { background: var(--passed); color: var(--muted); font-weight: 500; }
+.msa-row.anc .msa-cell:not(.gap) { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.msa-row.anc .msa-name { color: var(--muted); font-style: italic; }
+.msa-ruler { font: 400 9px var(--font-mono); color: var(--faint); text-align: center; }
+
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; align-items: start; }
+.eq { font: 400 .95rem/1.3 var(--font-mono); display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; color: var(--ink); overflow-x: auto; }
+.frac { display: inline-grid; text-align: center; }
+.frac > span:first-child { border-bottom: 1px solid var(--ink-2); padding: 0 .3rem .15rem; }
+.frac > span:last-child { padding: .15rem .3rem 0; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: .25rem .9rem; margin: 0; font-size: .86rem; }
+.kv dt { font-family: var(--font-mono); color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; }
+.kv dd { margin: 0; color: var(--ink-2); }
+.fig p { margin: 0; }
+.fig .small { font-size: .84rem; color: var(--ink-2); max-width: 70ch; }
+pre.fasta { margin: 0; font: 500 .82rem/1.5 var(--font-mono); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .7rem .8rem; overflow-x: auto; }
+.row-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.copied { font-size: .78rem; color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="arr-ink" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8 z" class="mk-ink"/></marker>
+    <marker id="arr-skip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8 z" class="mk-skip"/></marker>
+    <marker id="arr-accent" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8 z" class="mk-accent"/></marker>
+    <marker id="arr-faint" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8 z" class="mk-faint"/></marker>
+  </defs>
+</svg>
+
+<div class="page">
+  <header class="masthead">
+    <div class="eyebrow">Löytynoja, Vilella &amp; Goldman · Bioinformatics 28:1684 (2012)</div>
+    <h1>PAGAN alignment explorer <span class="seq" aria-hidden="true"><b>s</b>→A→C→G→G→Y→G→<b>e</b></span></h1>
+    <p class="lede">PAGAN aligns sequences as partial-order graphs along a guide tree. Each alignment produces an ancestral graph whose extra edges record what is still uncertain: was a character inserted in one lineage, or deleted in the other? Pick an example or type your own sequences, then step through every alignment the tree calls for.</p>
+  </header>
+
+  <div class="workspace">
+    <aside class="rail" aria-label="Setup and steps">
+      <section class="rail-section" aria-labelledby="setup-title">
+        <h2 class="rail-title" id="setup-title">Input</h2>
+        <label class="field" for="preset">Example
+          <select id="preset"></select>
+        </label>
+        <div class="seq-list" id="seq-list"></div>
+        <div class="row-actions">
+          <button class="btn" id="add-seq" type="button">Add sequence</button>
+          <span class="form-hint" id="seq-count"></span>
+        </div>
+        <p class="form-msg" id="form-msg" role="status" hidden></p>
+        <details class="params">
+          <summary>Scores and edge weights</summary>
+          <div class="param-grid" id="param-grid"></div>
+          <div class="row-actions" style="margin-top:.6rem"><button class="btn" id="reset-params" type="button">Reset to defaults</button></div>
+        </details>
+      </section>
+      <section class="rail-section" aria-labelledby="tree-title">
+        <h2 class="rail-title" id="tree-title">Guide tree</h2>
+        <div id="tree"></div>
+      </section>
+      <section class="rail-section" aria-labelledby="steps-title">
+        <h2 class="rail-title" id="steps-title">Steps</h2>
+        <ol class="steps" id="steps"></ol>
+      </section>
+    </aside>
+
+    <main class="stage" id="stage" aria-live="polite"></main>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* =========================================================================
+   Algorithm: a line-for-line port of example.py (same move order, same
+   tie-breaking, same edge order), so both produce identical alignments.
+   ========================================================================= */
+const STATES = ['M', 'X', 'Y'];               // M: x_i ~ y_j, X: x_i vs gap, Y: gap vs y_j
+const GLYPH = { M: '↘', X: '↓', Y: '→' };
+const STATE_NAME = { M: 'match', X: 'x vs gap', Y: 'gap vs y' };
+const TRANSITIONS = new Set(['AG', 'CT']);
+const IUPAC = { AG: 'R', CT: 'Y', AC: 'M', GT: 'K', CG: 'S', AT: 'W', CGT: 'B', AGT: 'D', ACT: 'H', ACG: 'V', ACGT: 'N' };
+const DEFAULT_PARAMS = { match: 2, transition: 0, transversion: -1, gapOpen: 3, gapExtend: 1, skipWeight: -1, bypassWeight: 0, unusedWeight: -2 };
+
+const normStates = (chars) => [...new Set(chars)].sort().join('');
+const iupac = (states) => (states.length === 1 ? states : (IUPAC[states] || 'N'));
+
+class SeqGraph {
+  constructor(states, rows = [], support = null) {
+    this.states = ['', ...states.map(normStates), ''];
+    this.rows = rows.map((r) => ({ name: r.name, row: r.row }));
+    this.support = support || states.map(() => 'both');
+    this.incoming = Array.from({ length: this.states.length }, () => []);
+    for (const r of this.rows) {
+      if (r.row.length !== this.size) throw new Error(`row ${r.name} has ${r.row.length} columns, expected ${this.size}`);
+    }
+  }
+  get size() { return this.states.length - 2; }
+  get end() { return this.states.length - 1; }
+  addEdge(source, target, weight = 0, used = true) {
+    if (!(source >= 0 && source < target && target <= this.end)) throw new Error(`edge ${source} -> ${target} is not a forward edge`);
+    this.incoming[target].push({ source, target, weight, used });
+  }
+  hasEdge(source, target) { return this.incoming[target].some((e) => e.source === source); }
+  edges() { return this.incoming.flat(); }
+  label(v) { return v === 0 ? 's' : v === this.end ? 'e' : iupac(this.states[v]); }
+  supportOf(v) { return v === 0 || v === this.end ? 'both' : this.support[v - 1]; }
+}
+
+function fromSequence(sequence, name) {
+  const seq = sequence.toUpperCase();
+  const graph = new SeqGraph([...seq], [{ name, row: seq }]);
+  for (let v = 1; v <= graph.end; v++) graph.addEdge(v - 1, v);
+  return graph;
+}
+
+function substitution(a, b, P) {
+  for (const c of a) if (b.includes(c)) return P.match;
+  for (const c of a) for (const d of b) if (TRANSITIONS.has([c, d].sort().join(''))) return P.transition;
+  return P.transversion;
+}
+const gapPenalty = (previous, current, P) => (previous === current ? P.gapExtend : P.gapOpen);
+
+/** Every way to reach (state, i, j): predecessor cell plus the score it adds. */
+function movesInto(x, y, state, i, j, P) {
+  const out = [];
+  const atXEnd = i === x.end, atYEnd = j === y.end;
+  if (state === 'M') {
+    if (i === 0 || j === 0 || atXEnd !== atYEnd) return out;
+    const sub = atXEnd ? 0 : substitution(x.states[i], y.states[j], P);
+    for (const ex of x.incoming[i]) for (const ey of y.incoming[j]) for (const prev of STATES) {
+      out.push({ prev: { state: prev, i: ex.source, j: ey.source }, added: sub + ex.weight + ey.weight, sub, ex, ey });
+    }
+  } else if (atXEnd || atYEnd) {
+    return out;
+  } else if (state === 'X') {
+    if (i === 0) return out;
+    for (const ex of x.incoming[i]) for (const prev of STATES) {
+      const gap = gapPenalty(prev, state, P);
+      out.push({ prev: { state: prev, i: ex.source, j }, added: ex.weight - gap, gap, ex });
+    }
+  } else {
+    if (j === 0) return out;
+    for (const ey of y.incoming[j]) for (const prev of STATES) {
+      const gap = gapPenalty(prev, state, P);
+      out.push({ prev: { state: prev, i, j: ey.source }, added: ey.weight - gap, gap, ey });
+    }
+  }
+  return out;
+}
+
+function fillTables(x, y, P) {
+  const R = x.end + 1, C = y.end + 1;
+  const grid = (v) => Array.from({ length: R }, () => Array(C).fill(v));
+  const T = { M: grid(-Infinity), X: grid(-Infinity), Y: grid(-Infinity) };
+  const back = { M: grid(null), X: grid(null), Y: grid(null) };
+  T.M[0][0] = 0;
+  for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) for (const state of STATES) {
+    for (const mv of movesInto(x, y, state, i, j, P)) {
+      const candidate = T[mv.prev.state][mv.prev.i][mv.prev.j] + mv.added;
+      if (candidate > T[state][i][j]) { T[state][i][j] = candidate; back[state][i][j] = mv.prev; }
+    }
+  }
+  return { T, back, R, C };
+}
+
+function traceback(x, y, back) {
+  const rev = [], cells = [];
+  let cell = { state: 'M', i: x.end, j: y.end };
+  while (!(cell.state === 'M' && cell.i === 0 && cell.j === 0)) {
+    cells.push(cell);
+    const prev = back[cell.state][cell.i][cell.j];
+    const usesX = cell.state !== 'Y', usesY = cell.state !== 'X';
+    if (!(cell.i === x.end && cell.j === y.end)) rev.push({ x: usesX ? cell.i : null, y: usesY ? cell.j : null, passed: false });
+    if (usesY) for (let v = cell.j - 1; v > prev.j; v--) rev.push({ x: null, y: v, passed: true });
+    if (usesX) for (let v = cell.i - 1; v > prev.i; v--) rev.push({ x: v, y: null, passed: true });
+    cell = prev;
+  }
+  cells.push(cell);
+  return { columns: rev.reverse(), cells: cells.reverse() };
+}
+
+function runs(support, kinds) {
+  const out = [];
+  let v = 1;
+  while (v <= support.length) {
+    if (kinds.includes(support[v - 1])) {
+      const first = v;
+      while (v <= support.length && kinds.includes(support[v - 1])) v++;
+      out.push([first, v - 1]);
+    } else v++;
+  }
+  return out;
+}
+
+function buildAncestor(x, y, columns, P) {
+  const states = [], support = [];
+  const rows = [...x.rows, ...y.rows].map((r) => ({ name: r.name, chars: [] }));
+  for (const col of columns) {
+    if (col.x !== null && col.y !== null) {
+      const a = x.states[col.x], b = y.states[col.y];
+      const both = [...a].filter((c) => b.includes(c)).join('');
+      states.push(both || normStates(a + b));                // Fitch parsimony
+      support.push('both');
+    } else {
+      const [child, v] = col.x !== null ? [x, col.x] : [y, col.y];
+      states.push(child.states[v]);
+      support.push(col.passed ? 'passed' : 'one');
+    }
+    let k = 0;
+    for (const r of x.rows) rows[k++].chars.push(col.x !== null ? r.row[col.x - 1] : '-');
+    for (const r of y.rows) rows[k++].chars.push(col.y !== null ? r.row[col.y - 1] : '-');
+  }
+  const parent = new SeqGraph(states, rows.map((r) => ({ name: r.name, row: r.chars.join('') })), support);
+  const passed = (v) => v !== 0 && v !== parent.end && support[v - 1] === 'passed';
+  const connect = (s, t, w) => {
+    if (passed(s) !== passed(t)) parent.addEdge(s, t, w + P.unusedWeight, false);
+    else parent.addEdge(s, t, w);
+  };
+  for (let v = 1; v <= parent.end; v++) connect(v - 1, v, 0);
+  for (const [f, l] of runs(support, ['one'])) connect(f - 1, l + 1, P.skipWeight);
+  for (const [f, l] of runs(support, ['passed'])) connect(f - 1, l + 1, P.bypassWeight);
+  for (const [f, l] of runs(support, ['one', 'passed'])) if (!parent.hasEdge(f - 1, l + 1)) connect(f - 1, l + 1, P.skipWeight);
+  return parent;
+}
+
+/** Progressive alignment along the caterpillar tree (((s1, s2), s3), ...). */
+function runPagan(seqs, ancestorNames, P) {
+  const leaves = seqs.map((s) => fromSequence(s.seq, s.name));
+  const merges = [];
+  let current = leaves[0], currentName = seqs[0].name;
+  for (let k = 1; k < leaves.length; k++) {
+    const x = current, y = leaves[k];
+    const fill = fillTables(x, y, P);
+    const { columns, cells } = traceback(x, y, fill.back);
+    const parent = buildAncestor(x, y, columns, P);
+    merges.push({ k, x, y, xName: currentName, yName: seqs[k].name, name: ancestorNames[k - 1], fill, score: fill.T.M[x.end][y.end], columns, cells, parent });
+    current = parent; currentName = ancestorNames[k - 1];
+  }
+  return { leaves, merges };
+}
+
+window.PAGAN = { runPagan, fromSequence, fillTables, traceback, buildAncestor, DEFAULT_PARAMS };
+
+/* =========================================================================
+   Presentation
+   ========================================================================= */
+const PRESETS = {
+  fig1: { label: 'Fig. 1: A, B and C', seqs: [['A', 'ACGGTG'], ['B', 'ACCG'], ['C', 'GCTG']], anc: ['X', 'Y'] },
+  fig2: { label: 'Fig. 2: new queries added to X', seqs: [['A', 'ACGGTG'], ['B', 'ACCG'], ['r1', 'ACTAG'], ['r2', 'ACGGTAG']], anc: ['X', 'p1', 'p2'] },
+  custom: { label: 'Your own sequences', seqs: null, anc: null },
+};
+const PARAM_FIELDS = [
+  ['sub', 'Substitution (toy Eq. 1)'],
+  ['match', 'Match'], ['transition', 'Transition'], ['transversion', 'Transversion'],
+  ['sub', 'Gaps (affine)'],
+  ['gapOpen', 'Gap open'], ['gapExtend', 'Gap extend'],
+  ['sub', 'Edge weights'],
+  ['skipWeight', 'Skip uncertain'], ['bypassWeight', 'Bypass passed-over'], ['unusedWeight', 'Unused edge'],
+];
+const MAX_SEQS = 6, MAX_LEN = 14;
+
+const ui = {
+  preset: 'fig1',
+  seqs: PRESETS.fig1.seqs.map(([name, seq]) => ({ name, seq })),
+  params: { ...DEFAULT_PARAMS },
+  step: 0,
+  view: 'best',
+  focus: null,
+  col: null,
+};
+let model = null, steps = [], activePlayer = null;
+
+/* ---------- small DOM helpers ---------- */
+const SVGNS = 'http://www.w3.org/2000/svg';
+function append(el, kids) {
+  for (const k of kids.flat(Infinity)) {
+    if (k === null || k === undefined || k === false) continue;
+    el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+  return el;
+}
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  return append(el, kids);
+}
+function sv(tag, attrs = {}, ...kids) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  return append(el, kids);
+}
+const svgTitle = (text) => sv('title', {}, text);
+function fmt(v) {
+  if (v === -Infinity) return '−∞';
+  const r = Math.round(v * 100) / 100;
+  return (Object.is(r, -0) ? '0' : String(r)).replace('-', '−');
+}
+const fmtSigned = (v) => (v >= 0 ? `+${fmt(v)}` : fmt(v));
+const ntClass = (code) => ('ACGT'.includes(code) ? code : 'amb');
+const setText = (states) => `{${[...states].join(',')}}`;
+function vchip(code) { return h('span', { class: `vchip ${ntClass(code)}` }, code); }
+function chip(text, kind = '') { return h('span', { class: `chip ${kind}` }, text); }
+const ICONS = {
+  first: 'M3 2h2v12H3zM14 2v12L6 8z',
+  prev: 'M12 2v12L4 8z',
+  play: 'M4 2l10 6-10 6z',
+  pause: 'M3 2h4v12H3zM9 2h4v12H9z',
+  next: 'M4 2v12l8-6z',
+  last: 'M11 2h2v12h-2zM2 2v12l8-6z',
+};
+function icon(name) { return sv('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }, sv('path', { d: ICONS[name] })); }
+
+/* ---------- sequence graph drawing (paper Fig. 1 style) ---------- */
+const COL = 44, R = 13, RT = 9;
+
+/**
+ * Draw one graph. pos(v) gives a vertex's coordinate along the graph; map(along, across)
+ * turns it into SVG x/y, with negative "across" on the side where skip arcs bulge.
+ */
+function drawGraph(graph, o) {
+  const g = sv('g', { class: 'graph' });
+  const rad = (v) => (v === 0 || v === graph.end ? RT : R);
+  const vertical = o.orient === 'v';
+  const pathEdges = o.pathEdges || new Set();
+  const pathVertices = o.pathVertices || new Set();
+  for (const e of graph.edges()) {
+    const a1 = o.pos(e.source), a2 = o.pos(e.target);
+    const isSkip = e.target - e.source > 1;
+    const onPath = pathEdges.has(`${e.source}>${e.target}`);
+    const cls = ['edge', isSkip && 'skip', !e.used && 'unused', onPath && 'on-path'].filter(Boolean).join(' ');
+    const marker = onPath ? 'url(#arr-accent)' : !e.used ? 'url(#arr-faint)' : isSkip ? 'url(#arr-skip)' : 'url(#arr-ink)';
+    const tip = svgTitle(`${o.name ? o.name + ': ' : ''}edge ${graph.label(e.source)}${e.source} → ${graph.label(e.target)}${e.target}` +
+      ` · weight ${fmt(e.weight)}${isSkip ? ' · skip edge' : ''}${e.used ? '' : ' · unused (flanks a passed-over fragment)'}`);
+    if (!isSkip) {
+      const [x1, y1] = o.map(a1 + rad(e.source) + 1, 0), [x2, y2] = o.map(a2 - rad(e.target) - 2, 0);
+      g.append(sv('line', { x1, y1, x2, y2, class: cls, 'marker-end': marker }, tip));
+      if (!e.used) {
+        const [tx, ty] = o.map((a1 + a2) / 2, -6);
+        g.append(sv('text', { x: tx + (vertical ? -2 : 0), y: ty + (vertical ? 4 : 0), class: 'edge-note', 'text-anchor': vertical ? 'end' : 'middle' }, '*'));
+      }
+    } else {
+      const s1 = rad(e.source), s2 = rad(e.target);
+      const p0 = [a1 + s1 * 0.55, -s1 * 0.83], p3 = [a2 - s2 * 0.55, -s2 * 0.83];
+      const lift = Math.min(10 + (a2 - a1) * 0.17, 40);
+      const c = -R - lift;
+      const P = [p0, [p0[0], c], [p3[0], c], p3].map(([a, b]) => o.map(a, b).join(','));
+      g.append(sv('path', { d: `M${P[0]} C${P[1]} ${P[2]} ${P[3]}`, class: cls, 'marker-end': marker }, tip));
+      const apex = 0.25 * p0[1] + 0.75 * c;
+      const [lx, ly] = o.map((a1 + a2) / 2, apex - (vertical ? 4 : 4));
+      g.append(sv('text', {
+        x: lx, y: ly + (vertical ? 3.5 : 0), 'text-anchor': vertical ? 'end' : 'middle',
+        class: `edge-label${e.used ? '' : ' unused'}${onPath ? ' on-path' : ''}`,
+      }, fmt(e.weight) + (e.used ? '' : '*')));
+    }
+  }
+  for (let v = 0; v <= graph.end; v++) {
+    const [cx, cy] = o.map(o.pos(v), 0);
+    if (v === 0 || v === graph.end) {
+      g.append(sv('circle', { cx, cy, r: RT, class: 'vx term' }), sv('text', { x: cx, y: cy, class: 'vx-term' }, v === 0 ? 's' : 'e'));
+      continue;
+    }
+    const code = graph.label(v);
+    const support = graph.supportOf(v);
+    const cls = ['vx', support !== 'both' && support, pathVertices.has(v) && 'on-path', o.hot === v && 'hot'].filter(Boolean).join(' ');
+    const ins = graph.incoming[v].map((e) => `${e.source === 0 ? 's' : e.source}${e.weight ? ` (w ${fmt(e.weight)})` : ''}${e.used ? '' : '*'}`).join(', ');
+    const supportText = { both: '', one: ' · uncertain: seen in one child only', passed: ' · passed over by the alignment' }[support];
+    g.append(sv('circle', { cx, cy, r: R, class: cls },
+      svgTitle(`${o.name ? o.name + ' ' : ''}vertex ${v}: ${code} = ${setText(graph.states[v])}${supportText}\nincoming edges from ${ins}`)));
+    g.append(sv('text', { x: cx, y: cy + 0.5, class: `vx-letter nt-${ntClass(code)}` }, code));
+    if (o.showIndex !== false) {
+      const [ix, iy] = o.map(o.pos(v), R + (vertical ? 3 : 11));
+      g.append(sv('text', { x: ix, y: iy + (vertical ? 3 : 0), class: 'vx-index', 'text-anchor': vertical ? 'start' : 'middle' }, v));
+    }
+  }
+  return g;
+}
+
+/** Graphs on rows; layout = 'own' (vertex v at column v) or an alignment's columns. */
+function drawGraphRows(rows, { columns = null, bands = null, onBand = null, selCol = null } = {}) {
+  const LEFT = 92, ROW_H = 86, TOP = 4;
+  const nCols = columns ? columns.length : Math.max(...rows.map((r) => r.graph.end - 1));
+  const width = LEFT + (nCols + 1) * COL + 26;
+  const height = TOP + rows.length * ROW_H + (rows.some((r) => r.ruleAbove) ? 12 : 0);
+  const svg = sv('svg', { width, height, viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': rows.map((r) => r.name).join(', ') + ' as sequence graphs' });
+  if (bands) {
+    bands.forEach((kind, c) => {
+      const x = LEFT + (c + 1) * COL - COL / 2;
+      svg.append(sv('rect', {
+        x, y: 2, width: COL, height: height - 4, rx: 6, class: `band ${kind}${selCol === c ? ' sel' : ''}`,
+        tabindex: onBand ? 0 : null, 'aria-label': onBand ? `Column ${c + 1}` : null,
+        onclick: onBand ? () => onBand(c) : null,
+        onkeydown: onBand ? (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onBand(c); } } : null,
+      }, svgTitle(`Column ${c + 1}: click for details`)));
+    });
+  }
+  let top = TOP;
+  rows.forEach((row) => {
+    if (row.ruleAbove) {
+      svg.append(sv('line', { x1: 8, x2: width - 8, y1: top + 6, y2: top + 6, class: 'rule' }));
+      top += 12;
+    }
+    const cy = top + 56;
+    const colOf = row.colOf || ((v) => v - 1);
+    const pos = (v) => (v === 0 ? LEFT : v === row.graph.end ? LEFT + (nCols + 1) * COL : LEFT + (colOf(v) + 1) * COL);
+    svg.append(sv('text', { x: 6, y: cy + (row.role ? -1 : 5), class: 'row-name' }, row.name));
+    if (row.role) svg.append(sv('text', { x: 6, y: cy + 13, class: 'row-role' }, row.role));
+    svg.append(drawGraph(row.graph, { ...row, pos, map: (a, c) => [a, cy + c], orient: 'h' }));
+    top += ROW_H;
+  });
+  return svg;
+}
+
+/** For an alignment: the column of every vertex, plus the path's vertices and edges. */
+function layoutFor(m) {
+  const colX = new Map(), colY = new Map();
+  m.columns.forEach((c, k) => { if (c.x !== null) colX.set(c.x, k); if (c.y !== null) colY.set(c.y, k); });
+  const pathX = [0, ...m.columns.filter((c) => !c.passed && c.x !== null).map((c) => c.x), m.x.end];
+  const pathY = [0, ...m.columns.filter((c) => !c.passed && c.y !== null).map((c) => c.y), m.y.end];
+  const edgesOf = (p) => new Set(p.slice(1).map((v, k) => `${p[k]}>${v}`));
+  return {
+    colX: (v) => colX.get(v), colY: (v) => colY.get(v),
+    pathX: new Set(pathX), pathY: new Set(pathY), edgesX: edgesOf(pathX), edgesY: edgesOf(pathY),
+  };
+}
+
+/* ---------- guide tree ---------- */
+function drawTree() {
+  const host = document.getElementById('tree');
+  if (!model) { host.replaceChildren(); return; }
+  const n = ui.seqs.length, K = n - 1;
+  const cur = steps[ui.step];
+  const hotK = cur && cur.m ? cur.m.k : null;
+  const doneK = cur ? (cur.type === 'msa' ? K : cur.m ? cur.m.k - (cur.type === 'ancestor' ? 0 : 1) : 0) : 0;
+  const rowH = 26, top = 14, x0 = 14, labelW = 40, width = 280;
+  const stepX = Math.min(40, (width - x0 - labelW - 8) / (K + 1));
+  const xLeaf = x0 + (K + 1) * stepX;
+  const height = top + (n - 1) * rowH + 14;
+  const svg = sv('svg', { viewBox: `0 0 ${width} ${height}`, class: 'tree-svg', role: 'img', 'aria-label': 'Guide tree' });
+  const leafY = (k) => top + k * rowH;
+  const nodes = [];
+  for (let k = 1; k <= K; k++) {
+    const childA = k === 1 ? { x: xLeaf, y: leafY(0) } : nodes[k - 2];
+    const childB = { x: xLeaf, y: leafY(k) };
+    nodes.push({ x: x0 + (K - k) * stepX, y: (childA.y + childB.y) / 2, a: childA, b: childB });
+  }
+  nodes.forEach((node, idx) => {
+    const k = idx + 1;
+    const state = k === hotK ? ' hot' : k <= doneK ? ' done' : '';
+    for (const child of [node.a, node.b]) {
+      svg.append(sv('path', { d: `M${node.x},${node.y} V${child.y} H${child.x}`, class: `tree-line${state}` }));
+    }
+  });
+  nodes.forEach((node, idx) => {
+    const k = idx + 1;
+    const state = k === hotK ? ' hot' : k <= doneK ? ' done' : '';
+    svg.append(sv('circle', { cx: node.x, cy: node.y, r: 4, class: `tree-node${state}` }));
+    svg.append(sv('text', { x: node.x + 6, y: node.y - 5, class: `tree-anc${state}` }, model.merges[idx].name));
+  });
+  ui.seqs.forEach((s, k) => svg.append(sv('text', { x: xLeaf + 6, y: leafY(k) + 4, class: 'tree-leaf' }, s.name)));
+  host.replaceChildren(svg);
+}
+
+/* ---------- player (fill / traceback animation) ---------- */
+function makePlayer({ total, initial, onChange, label }) {
+  const st = { progress: initial, playing: false, timer: null, speed: 260 };
+  const btn = (name, aria, fn) => h('button', { class: 'btn icon', type: 'button', 'aria-label': aria, title: aria, onclick: fn }, icon(name));
+  const bFirst = btn('first', 'Back to the start', () => { stop(); set(0); });
+  const bPrev = btn('prev', 'Step back', () => { stop(); set(st.progress - 1); });
+  const bPlay = h('button', { class: 'btn icon primary', type: 'button', 'aria-label': 'Play', title: 'Play (space)', onclick: () => toggle() }, icon('play'));
+  const bNext = btn('next', 'Step forward', () => { stop(); set(st.progress + 1); });
+  const bLast = btn('last', 'Jump to the end', () => { stop(); set(total); });
+  const range = h('input', { type: 'range', min: 0, max: total, value: initial, 'aria-label': label, oninput: (ev) => { stop(); set(Number(ev.target.value)); } });
+  const counter = h('span', { class: 'counter' });
+  const speed = h('select', { 'aria-label': 'Speed', onchange: (ev) => { st.speed = Number(ev.target.value); if (st.playing) { stop(); play(); } } },
+    h('option', { value: 600 }, 'Slow'), h('option', { value: 260, selected: true }, 'Normal'), h('option', { value: 70 }, 'Fast'));
+  const el = h('div', { class: 'player' }, bFirst, bPrev, bPlay, bNext, bLast, range, counter, speed);
+  function refresh() {
+    range.value = st.progress;
+    counter.textContent = `${label} ${st.progress} / ${total}`;
+    bFirst.disabled = bPrev.disabled = st.progress <= 0;
+    bNext.disabled = bLast.disabled = st.progress >= total;
+    bPlay.replaceChildren(icon(st.playing ? 'pause' : 'play'));
+    bPlay.setAttribute('aria-label', st.playing ? 'Pause' : 'Play');
+  }
+  function set(p) {
+    st.progress = Math.max(0, Math.min(total, p));
+    if (st.progress >= total && st.playing) stop();
+    refresh();
+    onChange(st.progress);
+  }
+  function play() {
+    if (st.progress >= total) set(0);
+    st.playing = true;
+    st.timer = setInterval(() => set(st.progress + 1), st.speed);
+    refresh();
+  }
+  function stop() { clearInterval(st.timer); st.timer = null; st.playing = false; refresh(); }
+  function toggle() { if (st.playing) stop(); else play(); }
+  refresh();
+  return { el, st, set, stop, toggle };
+}
+
+function segmented(options, value, onPick, label) {
+  const wrap = h('div', { class: 'seg', role: 'group', 'aria-label': label });
+  for (const [val, content] of options) {
+    wrap.append(h('button', { type: 'button', 'aria-pressed': String(val === value), onclick: () => {
+      for (const b of wrap.children) b.setAttribute('aria-pressed', 'false');
+      wrap.querySelector(`[data-v="${val}"]`).setAttribute('aria-pressed', 'true');
+      onPick(val);
+    }, 'data-v': val }, content));
+  }
+  return wrap;
+}
+
+/* ---------- DP matrix ---------- */
+function bestState(T, i, j) {
+  let best = 'M';
+  for (const s of STATES) if (T[s][i][j] > T[best][i][j]) best = s;
+  return best;
+}
+const vName = (graph, v, axis) => (v === 0 ? 's' : v === graph.end ? 'e' : `${axis}${v}`);
+
+function drawMatrix(m, { progress, view, focus, current, trace }) {
+  const { x, y, fill } = m;
+  const { T, back, R: Rn, C: Cn } = fill;
+  const CS = 46, LM = 112, TM = 106;
+  const W = LM + Cn * CS + 14, H = TM + Rn * CS + 14;
+  const svg = sv('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'matrix', role: 'img', 'aria-label': `Dynamic-programming matrix for ${m.xName} and ${m.yName}` });
+  const cx = (j) => LM + j * CS + CS / 2, cy = (i) => TM + i * CS + CS / 2;
+
+  // the two graphs run along the axes, so a skip edge on an axis explains a long move in the matrix
+  svg.append(drawGraph(y, { name: m.yName, pos: (v) => cx(v), map: (a, c) => [a, TM - 34 + c], orient: 'h' }));
+  svg.append(drawGraph(x, { name: m.xName, pos: (v) => cy(v), map: (a, c) => [LM - 38 + c, a], orient: 'v' }));
+  svg.append(sv('text', { x: 6, y: 18, class: 'axis-title' }, `x = ${m.xName}`), sv('text', { x: 6, y: 31, class: 'axis-sub' }, 'rows ↓'));
+  svg.append(sv('text', { x: LM, y: 18, class: 'axis-title' }, `y = ${m.yName}`), sv('text', { x: LM + 70, y: 18, class: 'axis-sub' }, 'columns →'));
+
+  const pathIdx = new Map();
+  if (trace) trace.cells.forEach((c, k) => { if (k >= trace.from) pathIdx.set(`${c.i},${c.j}`, k); });
+
+  for (let i = 0; i < Rn; i++) for (let j = 0; j < Cn; j++) {
+    const filled = i * Cn + j < progress;
+    const isFocus = focus && focus.i === i && focus.j === j;
+    const isCurrent = !isFocus && current && current.i === i && current.j === j;
+    const cls = ['cell', filled ? 'filled' : 'empty', pathIdx.has(`${i},${j}`) && 'path', isCurrent && 'current', isFocus && 'focus'].filter(Boolean).join(' ');
+    const rect = sv('rect', { x: LM + j * CS + 1, y: TM + i * CS + 1, width: CS - 2, height: CS - 2, rx: 4, class: trace ? cls.replace(' filled', '') : cls });
+    if (filled) {
+      if (!trace) rect.addEventListener('click', () => selectCell(i, j));
+      rect.append(svgTitle(`${vName(x, i, 'x')} · ${vName(y, j, 'y')}\nM ${fmt(T.M[i][j])}   ↓ ${fmt(T.X[i][j])}   → ${fmt(T.Y[i][j])}`));
+    }
+    svg.append(rect);
+    if (!filled) continue;
+    const st = view === 'best' ? bestState(T, i, j) : view;
+    const val = T[st][i][j];
+    svg.append(sv('text', { x: cx(j), y: cy(i) + 5, class: `cell-val${val === -Infinity ? ' inf' : ''}` }, fmt(val)));
+    if (view === 'best' && val !== -Infinity) svg.append(sv('text', { x: LM + j * CS + 5, y: TM + i * CS + 12, class: 'cell-tag' }, GLYPH[st]));
+  }
+
+  // moves into the inspected cell
+  const target = focus || current;
+  if (target && !trace) {
+    const st = view === 'best' ? bestState(T, target.i, target.j) : view;
+    const winner = back[st][target.i][target.j];
+    const seen = new Map();
+    for (const mv of movesInto(x, y, st, target.i, target.j, ui.params)) {
+      if (T[mv.prev.state][mv.prev.i][mv.prev.j] === -Infinity) continue;
+      const key = `${mv.prev.i},${mv.prev.j}`;
+      const win = winner && winner.i === mv.prev.i && winner.j === mv.prev.j;
+      seen.set(key, (seen.get(key) || false) || win);
+    }
+    const arrows = [...seen.entries()].sort((a, b) => Number(a[1]) - Number(b[1]));
+    for (const [key, win] of arrows) {
+      const [pi, pj] = key.split(',').map(Number);
+      const jump = target.i - pi > 1 || target.j - pj > 1;
+      svg.append(arrowBetween(cx(pj), cy(pi), cx(target.j), cy(target.i), `mv${jump ? ' skip' : ''}${win ? ' win' : ''}`, win ? 'url(#arr-accent)' : jump ? 'url(#arr-skip)' : 'url(#arr-faint)'));
+    }
+  }
+  if (trace) {
+    for (let k = Math.max(trace.from, 0); k < trace.cells.length - 1; k++) {
+      const a = trace.cells[k], b = trace.cells[k + 1];
+      const jump = b.i - a.i > 1 || b.j - a.j > 1;
+      svg.append(arrowBetween(cx(a.j), cy(a.i), cx(b.j), cy(b.i), `trace${jump ? ' jump' : ''}`, 'url(#arr-accent)'));
+    }
+  }
+  return svg;
+}
+function arrowBetween(x1, y1, x2, y2, cls, marker) {
+  const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+  const s = 11, e = 13;
+  return sv('line', { x1: x1 + (dx / len) * s, y1: y1 + (dy / len) * s, x2: x2 - (dx / len) * e, y2: y2 - (dy / len) * e, class: cls, 'marker-end': marker });
+}
+
+/* ---------- inspector for one DP cell ---------- */
+function cellInspector(m, cell) {
+  const { x, y, fill } = m;
+  const { T, back } = fill;
+  if (!cell) return [h('p', { class: 'insp-empty' }, 'Press play, or click any filled cell, to see which moves compete for it.')];
+  const { i, j } = cell;
+  const vx = (graph, v, axis, name) => (v === 0 ? h('span', {}, 'start s') : v === graph.end ? h('span', {}, 'end e') :
+    h('span', {}, `${name} ${axis}${v} `, vchip(graph.label(v))));
+  const head = h('div', { class: 'insp-head' },
+    h('strong', {}, `Cell (${vName(x, i, 'x')}, ${vName(y, j, 'y')})`),
+    h('span', { class: 'insp-sub' }, vx(x, i, 'x', m.xName), ' with ', vx(y, j, 'y', m.yName)));
+  const out = [head];
+  if (i === 0 && j === 0) {
+    out.push(h('p', { class: 'insp-note' }, 'Both graphs start here: M(s, s) = 0. Every other cell is reached from cells that are already filled.'));
+    return out;
+  }
+  if (i > 0 && j > 0 && i < x.end && j < y.end) {
+    const a = x.states[i], b = y.states[j];
+    const s = substitution(a, b, ui.params);
+    const kind = s === ui.params.match ? 'states can agree' : s === ui.params.transition ? 'transition' : 'transversion';
+    out.push(h('p', { class: 'insp-note' }, `Substitution score s(${iupac(a)}, ${iupac(b)}) = ${fmtSigned(s)} (${kind}).`));
+  }
+  if (i === x.end && j === y.end) out.push(h('p', { class: 'insp-note' }, 'The end vertices are matched with each other at no cost; the best value here is the alignment score.'));
+  for (const st of STATES) {
+    const moves = movesInto(x, y, st, i, j, ui.params);
+    if (!moves.length) continue;
+    const win = back[st][i][j];
+    const block = h('div', { class: 'insp-block' },
+      h('h4', {}, h('span', {}, [GLYPH[st], st === 'M' ? 'M' : null, STATE_NAME[st]].filter(Boolean).join(' ')), h('span', { class: 'best' }, fmt(T[st][i][j]))));
+    let hidden = 0;
+    for (const mv of moves) {
+      const prevVal = T[mv.prev.state][mv.prev.i][mv.prev.j];
+      if (prevVal === -Infinity) { hidden++; continue; }
+      const isWin = win && win.state === mv.prev.state && win.i === mv.prev.i && win.j === mv.prev.j;
+      const jumpX = mv.ex && mv.ex.target - mv.ex.source > 1, jumpY = mv.ey && mv.ey.target - mv.ey.source > 1;
+      const why = [];
+      if (st === 'M') why.push(`s ${fmtSigned(mv.sub)}`); else why.push(`gap ${mv.prev.state === st ? 'extend' : 'open'} −${fmt(mv.gap)}`);
+      if (mv.ex) why.push(`w(x${mv.ex.source}→${mv.ex.target}) ${fmtSigned(mv.ex.weight)}`);
+      if (mv.ey) why.push(`w(y${mv.ey.source}→${mv.ey.target}) ${fmtSigned(mv.ey.weight)}`);
+      const total = prevVal + mv.added;
+      block.append(h('div', { class: `cand${isWin ? ' win' : ''}` },
+        h('span', { class: 'from' }, `${GLYPH[mv.prev.state]} (${mv.prev.i},${mv.prev.j})`),
+        h('span', {}, `${fmt(prevVal)} ${fmtSigned(mv.added)}`, (jumpX || jumpY) ? [' ', chip('skip edge', 'skip')] : null),
+        h('span', { class: 'tot' }, `= ${fmt(total)}`),
+        h('span', { class: 'why' }, why.join(' · '))));
+    }
+    if (hidden) block.append(h('p', { class: 'insp-note' }, `${hidden} more move${hidden > 1 ? 's' : ''} start${hidden > 1 ? '' : 's'} from unreachable cells (−∞).`));
+    out.push(block);
+  }
+  out.push(h('p', { class: 'insp-note' }, 'Ties keep the first move found, in the order shown, exactly as in example.py.'));
+  return out;
+}
+
+function selectCell(i, j) {
+  if (activePlayer) activePlayer.stop();
+  ui.focus = ui.focus && ui.focus.i === i && ui.focus.j === j ? null : { i, j };
+  if (stageUpdate) stageUpdate();
+}
+let stageUpdate = null;
+
+/* ---------- alignment grids ---------- */
+function msaGrid(rows, { lowerCols = new Set(), ruler = true, highlightCol = null } = {}) {
+  const L = rows.length ? rows[0].chars.length : 0;
+  const template = `4.2rem repeat(${L}, 26px)`;
+  const grid = h('div', { class: 'msa', role: 'table' });
+  if (ruler) {
+    const r = h('div', { class: 'msa-row', style: `grid-template-columns:${template}` }, h('span', {}));
+    for (let c = 0; c < L; c++) r.append(h('span', { class: 'msa-ruler' }, (c + 1) % 5 === 0 || c === 0 ? c + 1 : '·'));
+    grid.append(r);
+  }
+  for (const row of rows) {
+    const r = h('div', { class: `msa-row${row.anc ? ' anc' : ''}`, style: `grid-template-columns:${template}`, role: 'row' },
+      h('span', { class: 'msa-name', title: row.name }, row.name));
+    [...row.chars].forEach((ch, c) => {
+      const lower = lowerCols.has(c) && ch !== '-';
+      const cls = ch === '-' ? 'gap' : ntClass(ch.toUpperCase());
+      r.append(h('span', { class: `msa-cell ${cls}${lower ? ' lower' : ''}`, role: 'cell', style: highlightCol === c ? 'outline:2px solid var(--accent);outline-offset:-1px' : null }, lower ? ch.toLowerCase() : ch));
+    });
+    grid.append(r);
+  }
+  return h('div', { class: 'scroll-x' }, grid);
+}
+const ancestorRow = (graph, name) => ({ name, anc: true, chars: Array.from({ length: graph.size }, (_, k) => graph.label(k + 1)).join('') });
+
+function legend(items) {
+  return h('div', { class: 'legend' }, items.map(([kind, text]) => {
+    const sw = sv('svg', { width: 26, height: 14, viewBox: '0 0 26 14', 'aria-hidden': 'true' });
+    if (kind === 'edge') sw.append(sv('line', { x1: 1, y1: 7, x2: 22, y2: 7, class: 'edge', 'marker-end': 'url(#arr-ink)' }));
+    if (kind === 'skip') sw.append(sv('path', { d: 'M2,11 C2,1 22,1 22,11', class: 'edge skip', 'marker-end': 'url(#arr-skip)' }));
+    if (kind === 'unused') sw.append(sv('line', { x1: 1, y1: 7, x2: 22, y2: 7, class: 'edge unused', 'marker-end': 'url(#arr-faint)' }));
+    if (kind === 'path') sw.append(sv('line', { x1: 1, y1: 7, x2: 22, y2: 7, class: 'edge on-path', 'marker-end': 'url(#arr-accent)' }));
+    if (kind === 'v-both') sw.append(sv('circle', { cx: 13, cy: 7, r: 6, class: 'vx' }));
+    if (kind === 'v-one') sw.append(sv('circle', { cx: 13, cy: 7, r: 6, class: 'vx one' }));
+    if (kind === 'v-passed') sw.append(sv('circle', { cx: 13, cy: 7, r: 6, class: 'vx passed' }));
+    if (kind === 'mv-win') sw.append(sv('line', { x1: 1, y1: 7, x2: 22, y2: 7, class: 'mv win', 'marker-end': 'url(#arr-accent)' }));
+    if (kind === 'mv-skip') sw.append(sv('line', { x1: 1, y1: 7, x2: 22, y2: 7, class: 'mv skip', 'marker-end': 'url(#arr-skip)' }));
+    if (kind === 'mv') sw.append(sv('line', { x1: 1, y1: 7, x2: 22, y2: 7, class: 'mv', 'marker-end': 'url(#arr-faint)' }));
+    if (kind === 'band-one') sw.append(sv('rect', { x: 4, y: 0, width: 18, height: 14, rx: 3, class: 'band one' }));
+    if (kind === 'band-passed') sw.append(sv('rect', { x: 4, y: 0, width: 18, height: 14, rx: 3, class: 'band passed' }));
+    return h('span', {}, sw, text);
+  }));
+}
+
+/* ---------- narrative helpers ---------- */
+function skipEdges(graph) { return graph.edges().filter((e) => e.target - e.source > 1); }
+const vLabel = (graph, v) => (v === 0 ? 's' : v === graph.end ? 'e' : String(v));
+function describeSkips(graph, name, axis) {
+  const skips = skipEdges(graph);
+  if (!skips.length) return null;
+  const list = skips.map((e) => `${vLabel(graph, e.source)}→${vLabel(graph, e.target)} (w ${fmt(e.weight)}${e.used ? '' : ', unused'})`).join(', ');
+  return `${name} has skip edge${skips.length > 1 ? 's' : ''} ${list}: a ${axis === 'x' ? 'row' : 'column'} is also filled from the ${axis === 'x' ? 'row' : 'column'} its skip edge starts at.`;
+}
+function passedFragments(m) {
+  const out = [];
+  let cur = null;
+  for (const c of m.columns) {
+    const side = c.passed ? (c.x !== null ? 'x' : 'y') : null;
+    if (side && cur && cur.side === side) cur.vertices.push(side === 'x' ? c.x : c.y);
+    else if (side) { cur = { side, vertices: [side === 'x' ? c.x : c.y] }; out.push(cur); }
+    else cur = null;
+  }
+  return out;
+}
+function fragmentText(m, f) {
+  const graph = f.side === 'x' ? m.x : m.y, name = f.side === 'x' ? m.xName : m.yName;
+  const chars = f.vertices.map((v) => graph.label(v)).join('');
+  const span = f.vertices.length > 1 ? `${f.side}${f.vertices[0]}–${f.side}${f.vertices[f.vertices.length - 1]}` : `${f.side}${f.vertices[0]}`;
+  return `${span} of ${name} (${chars})`;
+}
+
+/* =========================================================================
+   Steps
+   ========================================================================= */
+function buildSteps() {
+  steps = [{ type: 'intro', title: 'Every sequence becomes a graph', group: 'Input' }];
+  for (const m of model.merges) {
+    const group = `${m.name} = ${m.xName} + ${m.yName}`;
+    steps.push({ type: 'fill', m, group, title: `Fill the matrices for ${m.xName} and ${m.yName}` });
+    steps.push({ type: 'trace', m, group, title: 'Trace back the best path' });
+    steps.push({ type: 'ancestor', m, group, title: `Build the ancestor graph ${m.name}` });
+  }
+  steps.push({ type: 'msa', title: 'Read off the multiple alignment', group: 'Result' });
+}
+
+function renderStepList() {
+  const ol = document.getElementById('steps');
+  ol.replaceChildren();
+  let lastGroup = null;
+  steps.forEach((st, k) => {
+    if (st.group !== lastGroup) {
+      lastGroup = st.group;
+      ol.append(h('li', { class: 'step-group', 'aria-hidden': 'true' }, st.m ? [`Node ${st.m.name} `, h('span', { class: 'mono' }, `= ${st.m.xName} + ${st.m.yName}`)] : st.group));
+    }
+    ol.append(h('li', {}, h('button', {
+      class: 'step-btn', type: 'button', 'aria-current': k === ui.step ? 'step' : null,
+      onclick: () => goTo(k),
+    }, h('span', { class: 'num' }, String(k + 1).padStart(2, '0')), h('span', {}, st.type === 'fill' ? 'Fill the matrices' : st.title))));
+  });
+}
+
+function goTo(k) {
+  const next = Math.max(0, Math.min(steps.length - 1, k));
+  if (next !== ui.step) { ui.focus = null; ui.col = null; }
+  ui.step = next;
+  renderStage();
+  renderStepList();
+  drawTree();
+}
+
+function renderStage() {
+  if (activePlayer) activePlayer.stop();
+  activePlayer = null; stageUpdate = null;
+  const stage = document.getElementById('stage');
+  stage.replaceChildren();
+  if (!model) return;
+  const st = steps[ui.step];
+  const eyebrow = `Step ${ui.step + 1} of ${steps.length}${st.m ? ` · node ${st.m.name} = ${st.m.xName} + ${st.m.yName}` : ''}`;
+  const head = h('div', { class: 'step-head' }, h('div', { class: 'eyebrow' }, eyebrow), h('h2', {}, st.title));
+  const narrative = h('div', { class: 'narrative' });
+  head.append(narrative);
+  stage.append(head);
+  const body = h('div', { style: 'display:grid;gap:1rem;min-width:0' });
+  stage.append(body);
+  ({ intro: renderIntro, fill: renderFill, trace: renderTrace, ancestor: renderAncestor, msa: renderMsa })[st.type](st, narrative, body);
+  stage.append(h('div', { class: 'step-nav' },
+    h('button', { class: 'btn', type: 'button', disabled: ui.step === 0, onclick: () => goTo(ui.step - 1) }, '← Previous step'),
+    h('span', { class: 'kbd-hint' }, h('kbd', {}, '←'), ' ', h('kbd', {}, '→'), ' change step', activePlayer ? [' · ', h('kbd', {}, 'space'), ' play / pause'] : null),
+    h('button', { class: 'btn primary', type: 'button', disabled: ui.step === steps.length - 1, onclick: () => goTo(ui.step + 1) }, 'Next step →')));
+}
+
+function para(...kids) { return h('p', {}, ...kids); }
+
+/* ---- Step: intro ---- */
+function renderIntro(st, narrative, body) {
+  const first = model.merges[0];
+  narrative.append(
+    para('A sequence is the simplest graph: a start vertex ', h('b', {}, 's'), ', one vertex per character, an end vertex ', h('b', {}, 'e'),
+      ', and an edge from each vertex to the next. Graphs can carry more than that. An ancestral graph has extra ',
+      h('em', {}, 'skip edges'), ' around characters whose presence is uncertain, so a later alignment can take either route.'),
+    para(`The guide tree in the left rail sets the order: ${first.xName} and ${first.yName} are aligned first to build ${first.name}; ` +
+      (model.merges.length > 1 ? `then each next sequence is aligned against the newest ancestor (${model.merges.slice(1).map((m) => `${m.yName} → ${m.name}`).join(', ')}).` : 'that ancestor is the root.')));
+  const P = ui.params;
+  body.append(h('figure', { class: 'fig' },
+    h('figcaption', { class: 'fig-title' }, 'Input sequences as linear graphs'),
+    h('div', { class: 'scroll-x' }, drawGraphRows(model.leaves.map((g, k) => ({ graph: g, name: ui.seqs[k].name, role: 'leaf' })))),
+    legend([['edge', 'edge to the next character'], ['v-both', 'character vertex (hover for details)']])));
+  body.append(h('div', { class: 'two-col' },
+    h('figure', { class: 'fig' },
+      h('figcaption', { class: 'fig-title' }, 'Scoring in the paper, Eq. (1)'),
+      h('div', { class: 'eq', 'aria-label': 'sco of x i, y j equals log of q z times P of chr x i, chr y j given t, over q of chr x i times q of chr y j' },
+        h('span', {}, 'sco(x', h('sub', {}, 'i'), ', y', h('sub', {}, 'j'), ') = log'),
+        h('span', { class: 'frac' },
+          h('span', {}, 'q', h('sub', {}, 'z'), ' P(chr(x', h('sub', {}, 'i'), '), chr(y', h('sub', {}, 'j'), '); t)'),
+          h('span', {}, 'q(chr(x', h('sub', {}, 'i'), ')) q(chr(y', h('sub', {}, 'j'), '))'))),
+      h('p', { class: 'small' }, 'P is the substitution probability over evolutionary distance t, q a character frequency, and q', h('sub', {}, 'z'),
+        ' the mean frequency of the two characters. This explorer, like example.py, swaps in a toy score so every number fits in a cell.')),
+    h('figure', { class: 'fig' },
+      h('figcaption', { class: 'fig-title' }, 'Scores used here (edit in the left rail)'),
+      h('dl', { class: 'kv' },
+        h('dt', {}, fmtSigned(P.match)), h('dd', {}, 'states can agree (A with A, or Y = {C,T} with T)'),
+        h('dt', {}, fmtSigned(P.transition)), h('dd', {}, 'transition: A↔G or C↔T'),
+        h('dt', {}, fmtSigned(P.transversion)), h('dd', {}, 'transversion: any other pair'),
+        h('dt', {}, `−${fmt(P.gapOpen)} / −${fmt(P.gapExtend)}`), h('dd', {}, 'open / extend a gap (affine, as in Gotoh 1982)'),
+        h('dt', {}, fmt(P.skipWeight)), h('dd', {}, 'skip edge around characters seen in one child only'),
+        h('dt', {}, fmt(P.bypassWeight)), h('dd', {}, 'bypass edge around a passed-over fragment'),
+        h('dt', {}, fmt(P.unusedWeight)), h('dd', {}, 'extra weight on an unused edge, marked *')))));
+}
+
+/* ---- Step: fill ---- */
+function renderFill(st, narrative, body) {
+  const m = st.m;
+  const skipsX = describeSkips(m.x, m.xName, 'x'), skipsY = describeSkips(m.y, m.yName, 'y');
+  narrative.append(
+    para(`${m.xName} runs down the rows (x) and ${m.yName} across the columns (y). As in Gotoh's algorithm three tables are filled: `,
+      h('b', {}, '↘ M'), ' ends with x', h('sub', {}, 'i'), ' matched to y', h('sub', {}, 'j'), ', ', h('b', {}, '↓'), ' with x', h('sub', {}, 'i'),
+      ' against a gap, and ', h('b', {}, '→'), ' with y', h('sub', {}, 'j'), ' against a gap.'),
+    para('The PAGAN difference: a cell looks back along every incoming edge of x', h('sub', {}, 'i'), ' and y', h('sub', {}, 'j'),
+      ', not just to the previous row and column, and adds that edge\'s weight. ',
+      (skipsX || skipsY) ? [skipsX, skipsY].filter(Boolean).join(' ') : 'Both inputs are plain chains, so this matrix is exactly Gotoh\'s.'));
+  const total = m.fill.R * m.fill.C;
+  const matrixBox = h('div', { class: 'scroll-x' });
+  const inspector = h('div', { class: 'inspector', 'aria-live': 'polite' });
+  const player = makePlayer({ total, initial: 1, label: 'cells', onChange: () => { ui.focus = null; update(); } });
+  activePlayer = player;
+  const view = segmented([['best', 'Best'], ['M', [h('span', { class: 'g' }, '↘'), ' M']], ['X', [h('span', { class: 'g' }, '↓'), ' x vs gap']], ['Y', [h('span', { class: 'g' }, '→'), ' gap vs y']]],
+    ui.view, (v) => { ui.view = v; update(); }, 'Table shown');
+  body.append(h('div', { class: 'split' },
+    h('figure', { class: 'fig' },
+      h('div', { class: 'toolbar' }, player.el, view),
+      matrixBox,
+      legend([['mv-win', 'move kept (backpointer)'], ['mv-skip', 'move along a skip edge'], ['mv', 'other moves'], ['skip', 'skip edge on an axis']])),
+    inspector));
+  function update() {
+    const p = player.st.progress;
+    const idx = p - 1;
+    const current = idx >= 0 ? { i: Math.floor(idx / m.fill.C), j: idx % m.fill.C } : null;
+    const focus = ui.focus && ui.focus.i * m.fill.C + ui.focus.j < p ? ui.focus : null;
+    matrixBox.replaceChildren(drawMatrix(m, { progress: p, view: ui.view, focus, current }));
+    inspector.replaceChildren(...cellInspector(m, focus || current));
+  }
+  stageUpdate = update;
+  update();
+}
+
+/* ---- Step: traceback ---- */
+function describeMove(m, a, b) {
+  // a -> b is one move of the path, b the later cell
+  const { x, y } = m;
+  if (b.i === x.end && b.j === y.end) return [`Close the alignment: (e, e) is entered from ${GLYPH[a.state]} at (${vName(x, a.i, 'x')}, ${vName(y, a.j, 'y')}).`];
+  const parts = [];
+  if (b.state === 'M') parts.push(h('span', {}, `x${b.i} `, vchip(x.label(b.i)), ` is matched with y${b.j} `, vchip(y.label(b.j)), '.'));
+  if (b.state === 'X') parts.push(h('span', {}, `x${b.i} `, vchip(x.label(b.i)), ' is aligned with a gap.'));
+  if (b.state === 'Y') parts.push(h('span', {}, 'A gap is aligned with ', `y${b.j} `, vchip(y.label(b.j)), '.'));
+  if (b.state !== 'Y' && b.i - a.i > 1) parts.push(h('span', {}, ' ', chip(`skip edge x${a.i}→x${b.i}`, 'skip'), ` passes over x${a.i + 1}${b.i - a.i > 2 ? `–x${b.i - 1}` : ''}.`));
+  if (b.state !== 'X' && b.j - a.j > 1) parts.push(h('span', {}, ' ', chip(`skip edge y${a.j}→y${b.j}`, 'skip'), ` passes over y${a.j + 1}${b.j - a.j > 2 ? `–y${b.j - 1}` : ''}.`));
+  return parts;
+}
+function pairRows(m) {
+  const lower = new Set();
+  const top = [], bottom = [];
+  m.columns.forEach((c, k) => {
+    if (c.passed) lower.add(k);
+    top.push(c.x !== null ? m.x.label(c.x) : '-');
+    bottom.push(c.y !== null ? m.y.label(c.y) : '-');
+  });
+  return { rows: [{ name: m.xName, chars: top.join('') }, { name: m.yName, chars: bottom.join('') }], lower };
+}
+function renderTrace(st, narrative, body) {
+  const m = st.m;
+  const frags = passedFragments(m);
+  narrative.append(
+    para(`Start in the end cell (e, e), which holds the alignment score `, h('b', {}, fmt(m.score)), ', and follow the stored backpointers to (s, s). Each move becomes one alignment column.'),
+    para(frags.length
+      ? `The best path takes a skip edge, so it passes over ${frags.map((f) => fragmentText(m, f)).join(' and ')}. Those vertices are aligned with nothing, but they are not thrown away: the next step keeps them in the ancestor.`
+      : 'The path visits every vertex of both graphs: no skip edge was worth taking.'));
+  const L = m.cells.length - 1;            // number of moves
+  const matrixBox = h('div', { class: 'scroll-x' });
+  const inspector = h('div', { class: 'inspector', 'aria-live': 'polite' });
+  const player = makePlayer({ total: L, initial: L, label: 'moves', onChange: () => update() });
+  activePlayer = player;
+  const { rows, lower } = pairRows(m);
+  body.append(h('div', { class: 'split' },
+    h('figure', { class: 'fig' }, h('div', { class: 'toolbar' }, player.el), matrixBox,
+      legend([['path', 'traceback path'], ['mv-skip', 'dashed: a jump along a skip edge']])),
+    inspector));
+  body.append(h('figure', { class: 'fig' },
+    h('figcaption', { class: 'fig-title' }, `Pairwise alignment · score ${fmt(m.score)}`),
+    msaGrid(rows, { lowerCols: lower }),
+    lower.size ? h('p', { class: 'small' }, 'Grey lower-case characters were passed over: the path jumped across them through a skip edge.') : null));
+  function update() {
+    const p = player.st.progress;
+    const from = L - p;                    // cells[from..] are traced
+    matrixBox.replaceChildren(drawMatrix(m, { progress: Infinity, view: 'best', focus: null, current: null, trace: { cells: m.cells, from } }));
+    const items = [];
+    if (p === 0) {
+      items.push(h('div', { class: 'insp-head' }, h('strong', {}, 'Ready to trace back'), h('span', { class: 'insp-sub' }, `Best score in (e, e): ${fmt(m.score)}`)));
+      items.push(h('p', { class: 'insp-note' }, 'Press play to walk the path from the end cell back to the start.'));
+    } else {
+      const a = m.cells[from], b = m.cells[from + 1];
+      items.push(h('div', { class: 'insp-head' },
+        h('strong', {}, `Move ${p} of ${L}`),
+        h('span', { class: 'insp-sub' }, `${GLYPH[b.state]} (${vName(m.x, b.i, 'x')}, ${vName(m.y, b.j, 'y')}) ← ${GLYPH[a.state]} (${vName(m.x, a.i, 'x')}, ${vName(m.y, a.j, 'y')})`)));
+      items.push(h('p', { style: 'margin:0' }, ...describeMove(m, a, b)));
+      const gain = m.fill.T[b.state][b.i][b.j] - m.fill.T[a.state][a.i][a.j];
+      items.push(h('p', { class: 'insp-note' }, `Score ${fmt(m.fill.T[a.state][a.i][a.j])} → ${fmt(m.fill.T[b.state][b.i][b.j])} (${fmtSigned(gain)}).`));
+    }
+    const list = h('div', { class: 'insp-block' }, h('h4', {}, h('span', {}, 'Moves traced so far')));
+    for (let k = L - 1; k >= from && k >= 0; k--) {
+      const a = m.cells[k], b = m.cells[k + 1];
+      const jump = (b.state !== 'Y' && b.i - a.i > 1) || (b.state !== 'X' && b.j - a.j > 1);
+      list.append(h('div', { class: `cand${k === from ? ' win' : ''}` },
+        h('span', { class: 'from' }, `${GLYPH[b.state]} ${vName(m.x, b.i, 'x')},${vName(m.y, b.j, 'y')}`),
+        h('span', {}, `from ${vName(m.x, a.i, 'x')},${vName(m.y, a.j, 'y')}`, jump ? [' ', chip('skip', 'skip')] : null),
+        h('span', { class: 'tot' }, fmt(m.fill.T[b.state][b.i][b.j]))));
+    }
+    if (p > 0) items.push(list);
+    inspector.replaceChildren(...items);
+  }
+  stageUpdate = update;
+  update();
+}
+
+/* ---- Step: ancestor ---- */
+function columnInspector(m, c) {
+  if (c === null || c === undefined) return [h('p', { class: 'insp-empty' }, 'Click a column of the figure to see how its ancestor vertex was made.')];
+  const col = m.columns[c], v = c + 1, par = m.parent, sup = par.support[c];
+  const out = [h('div', { class: 'insp-head' },
+    h('strong', {}, `Column ${v} → ${m.name} vertex ${v} `, vchip(par.label(v))),
+    h('span', {}, chip({ both: 'present in both children', one: 'seen in one child', passed: 'passed over' }[sup], { both: 'accent', one: 'warn', passed: 'passed' }[sup])))];
+  const xs = col.x !== null ? m.x.states[col.x] : null, ys = col.y !== null ? m.y.states[col.y] : null;
+  if (sup === 'both') {
+    const inter = [...xs].filter((ch) => ys.includes(ch));
+    out.push(h('p', { style: 'margin:0' }, `x${col.x} `, vchip(m.x.label(col.x)), ` of ${m.xName} is matched with y${col.y} `, vchip(m.y.label(col.y)), ` of ${m.yName}.`));
+    out.push(h('p', { class: 'insp-note' }, inter.length
+      ? `Fitch parsimony: ${setText(xs)} ∩ ${setText(ys)} = ${setText(inter)}, so the ancestor keeps ${iupac(inter.join(''))}.`
+      : `Fitch parsimony: ${setText(xs)} ∩ ${setText(ys)} is empty, so the ancestor takes the union ${setText(normStates(xs + ys))} = ${iupac(normStates(xs + ys))}.`));
+  } else {
+    const [graph, vv, axis, name, other] = col.x !== null ? [m.x, col.x, 'x', m.xName, m.yName] : [m.y, col.y, 'y', m.yName, m.xName];
+    if (sup === 'one') {
+      out.push(h('p', { style: 'margin:0' }, `${axis}${vv} `, vchip(graph.label(vv)), ` of ${name} is aligned with a gap in ${other}.`));
+      out.push(h('p', { class: 'insp-note' }, `One child has it, the other does not: either it was inserted in ${name}'s lineage or deleted in ${other}'s. Alignment alone cannot tell, so the vertex stays and a skip edge lets later alignments go around it.`));
+    } else {
+      out.push(h('p', { style: 'margin:0' }, `${axis}${vv} `, vchip(graph.label(vv)), ` of ${name} was passed over: the path jumped across it along a skip edge.`));
+      out.push(h('p', { class: 'insp-note' }, `${other} lacks it as well, which points to an insertion in a lineage below ${name}. As in the paper's Fig. 1c, the vertex is kept, the edges flanking the fragment are recorded as unused (*), and a bypass edge goes around it.`));
+    }
+  }
+  const ins = par.incoming[v].map((e) => h('div', { class: 'cand' },
+    h('span', { class: 'from' }, `from ${vLabel(par, e.source)}`),
+    h('span', {}, `w ${fmt(e.weight)}`, ' ', e.target - e.source > 1 ? chip('skip', 'skip') : null, e.used ? null : [' ', chip('unused *', 'passed')]),
+    h('span', {})));
+  out.push(h('div', { class: 'insp-block' }, h('h4', {}, h('span', {}, `Edges into ${m.name} vertex ${v}`)), ins));
+  const over = par.edges().filter((e) => e.source < v && e.target > v);
+  if (over.length) {
+    out.push(h('div', { class: 'insp-block' }, h('h4', {}, h('span', {}, 'Edges that skip this vertex')),
+      over.map((e) => h('div', { class: 'cand' }, h('span', { class: 'from' }, `${vLabel(par, e.source)} → ${vLabel(par, e.target)}`), h('span', {}, `w ${fmt(e.weight)}`, e.used ? null : [' ', chip('unused *', 'passed')]), h('span', {})))));
+  }
+  return out;
+}
+function renderAncestor(st, narrative, body) {
+  const m = st.m, par = m.parent;
+  const nBoth = par.support.filter((s) => s === 'both').length;
+  const ambig = m.columns.map((c, k) => ({ c, k })).filter(({ c, k }) => par.support[k] === 'both' && par.states[k + 1].length > 1);
+  const oneRuns = runs(par.support, ['one']), passedRuns = runs(par.support, ['passed']);
+  const unused = par.edges().filter((e) => !e.used).length;
+  const count = (n, one, many) => `${n === 1 ? 'One' : n} ${n === 1 ? one : many}`;
+  narrative.append(
+    para(`Each column of the alignment becomes one vertex of ${m.name}. The ${nBoth} matched column${nBoth === 1 ? '' : 's'} take the Fitch parsimony state: the intersection of the two state sets, or their union when they share nothing` +
+      (ambig.length ? ` (here ${ambig.map(({ k }) => `column ${k + 1} → ${par.label(k + 1)}`).join(', ')}).` : '.')),
+    para(oneRuns.length
+      ? `${count(oneRuns.length, 'stretch', 'stretches')} of characters seen in only one child ${oneRuns.length > 1 ? 'get' : 'gets'} a skip edge (w ${fmt(ui.params.skipWeight)}) around ${oneRuns.length > 1 ? 'them' : 'it'}: insertion or deletion is still open, so the graph keeps both hypotheses.`
+      : 'No column has a character from one child only, so no new uncertainty is recorded.',
+      passedRuns.length ? ` ${count(passedRuns.length, 'passed-over fragment is', 'passed-over fragments are')} kept with ${unused} unused edge${unused === 1 ? '' : 's'} (*) and a bypass edge, so the next alignment is pushed to go around ${passedRuns.length > 1 ? 'them' : 'it'}.` : ''));
+  const lay = layoutFor(m);
+  const figBox = h('div', { class: 'scroll-x' });
+  const inspector = h('div', { class: 'inspector', 'aria-live': 'polite' });
+  const msaBox = h('div', {});
+  body.append(h('div', { class: 'split' },
+    h('figure', { class: 'fig' },
+      h('figcaption', { class: 'fig-title' }, `Children aligned column by column, and the new graph ${m.name}`),
+      figBox,
+      legend([['path', 'alignment path'], ['skip', 'skip / bypass edge (weight)'], ['unused', 'unused edge *'], ['v-one', 'uncertain vertex'], ['v-passed', 'passed-over vertex'], ['band-one', 'one-child column'], ['band-passed', 'passed-over column']])),
+    inspector));
+  body.append(h('figure', { class: 'fig' }, h('figcaption', { class: 'fig-title' }, `Multiple alignment below ${m.name}`), msaBox));
+  if (ui.col === null) {
+    const firstInteresting = par.support.findIndex((s) => s !== 'both');
+    ui.col = firstInteresting >= 0 ? firstInteresting : 0;
+  }
+  function update() {
+    figBox.replaceChildren(drawGraphRows([
+      { graph: m.x, name: m.xName, role: 'child x', colOf: lay.colX, pathVertices: lay.pathX, pathEdges: lay.edgesX },
+      { graph: m.y, name: m.yName, role: 'child y', colOf: lay.colY, pathVertices: lay.pathY, pathEdges: lay.edgesY },
+      { graph: par, name: m.name, role: 'ancestor', colOf: (v) => v - 1, ruleAbove: true, hot: ui.col + 1 },
+    ], { columns: m.columns, bands: par.support, selCol: ui.col, onBand: (c) => { ui.col = c; update(); } }));
+    inspector.replaceChildren(...columnInspector(m, ui.col));
+    const lower = new Set(par.support.map((s, k) => (s === 'passed' ? k : -1)).filter((k) => k >= 0));
+    msaBox.replaceChildren(msaGrid([...par.rows.map((r) => ({ name: r.name, chars: r.row })), ancestorRow(par, m.name)], { lowerCols: lower, highlightCol: ui.col }));
+  }
+  stageUpdate = update;
+  update();
+}
+
+/* ---- Step: result ---- */
+function renderMsa(st, narrative, body) {
+  const root = model.merges[model.merges.length - 1];
+  const par = root.parent;
+  narrative.append(
+    para(`The leaves' rows in the root graph ${root.name} are the multiple alignment. Every alignment along the tree only ever added columns, so the alignment of ${model.merges[0].xName} and ${model.merges[0].yName} from the first step is still intact inside it.`),
+    para('This is what makes PAGAN suited to extending a reference alignment: new sequences are aligned against the inferred ancestor of their sister clade, in their phylogenetic context, and the existing rows only gain gap columns.'));
+  const lower = new Set(par.support.map((s, k) => (s === 'passed' ? k : -1)).filter((k) => k >= 0));
+  const rows = par.rows.map((r) => ({ name: r.name, chars: r.row }));
+  const fasta = par.rows.map((r) => `>${r.name}\n${r.row}`).join('\n');
+  const copyNote = h('span', { class: 'copied', 'aria-live': 'polite' });
+  const pre = h('pre', { class: 'fasta' }, fasta);
+  body.append(h('figure', { class: 'fig' },
+    h('figcaption', { class: 'fig-title' }, `Multiple alignment · ${par.rows.length} sequences × ${par.size} columns`),
+    msaGrid([...rows, ancestorRow(par, root.name)], { lowerCols: lower }),
+    lower.size ? h('p', { class: 'small' }, 'Grey columns hold characters that were passed over at the last alignment: insertions in one lineage.') : null));
+  body.append(h('div', { class: 'two-col' },
+    h('figure', { class: 'fig' },
+      h('figcaption', { class: 'fig-title' }, `Root graph ${root.name}`),
+      h('div', { class: 'scroll-x' }, drawGraphRows([{ graph: par, name: root.name, role: 'root' }])),
+      legend([['skip', 'skip / bypass edge'], ['unused', 'unused edge *'], ['v-one', 'uncertain'], ['v-passed', 'passed over']])),
+    h('figure', { class: 'fig' },
+      h('figcaption', { class: 'fig-title' }, 'As FASTA'),
+      pre,
+      h('div', { class: 'row-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => copyText(fasta, pre, copyNote) }, 'Copy FASTA'), copyNote))));
+}
+function copyText(text, pre, note) {
+  const fallback = () => {
+    const range = document.createRange(); range.selectNodeContents(pre);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    note.textContent = 'Selected: press Ctrl+C (⌘C) to copy.';
+  };
+  try {
+    navigator.clipboard.writeText(text).then(() => { note.textContent = 'Copied.'; }, fallback);
+  } catch (err) { fallback(); }
+}
+
+/* =========================================================================
+   Input form
+   ========================================================================= */
+function ancestorNames() {
+  const preset = PRESETS[ui.preset];
+  if (preset.anc && preset.anc.length === ui.seqs.length - 1) return preset.anc;
+  const taken = new Set(ui.seqs.map((s) => s.name));
+  const pool = ['X', 'Y', 'Z', 'W', 'V', 'U'].filter((n) => !taken.has(n));
+  return Array.from({ length: ui.seqs.length - 1 }, (_, k) => pool[k] || `n${k + 1}`);
+}
+function validate() {
+  const errors = [];
+  const names = new Set();
+  ui.seqs.forEach((s, k) => {
+    s.bad = false;
+    if (!/^[A-Za-z0-9_]{1,5}$/.test(s.name)) { errors.push(`Name ${k + 1} needs 1–5 letters or digits.`); s.bad = 'name'; }
+    else if (names.has(s.name)) { errors.push(`The name ${s.name} is used twice.`); s.bad = 'name'; }
+    names.add(s.name);
+    if (!/^[ACGTacgt]+$/.test(s.seq)) { errors.push(`${s.name || `Sequence ${k + 1}`}: use only A, C, G and T.`); s.bad = 'seq'; }
+    else if (s.seq.length > MAX_LEN) { errors.push(`${s.name}: keep it to ${MAX_LEN} characters so the matrix stays readable.`); s.bad = 'seq'; }
+  });
+  for (const [key, label] of PARAM_FIELDS) if (key !== 'sub' && !Number.isFinite(ui.params[key])) errors.push(`${label} must be a number.`);
+  if (Number.isFinite(ui.params.gapOpen) && ui.params.gapOpen < 0) errors.push('Gap open is a penalty: use a value of 0 or more.');
+  if (Number.isFinite(ui.params.gapExtend) && ui.params.gapExtend < 0) errors.push('Gap extend is a penalty: use a value of 0 or more.');
+  return errors;
+}
+function recompute({ keepStep = true } = {}) {
+  const errors = validate();
+  const msg = document.getElementById('form-msg');
+  document.querySelectorAll('.seq-row').forEach((row, k) => {
+    const s = ui.seqs[k];
+    row.querySelector('.name').setAttribute('aria-invalid', String(s && s.bad === 'name'));
+    row.querySelector('.seq').setAttribute('aria-invalid', String(s && s.bad === 'seq'));
+  });
+  if (errors.length) { msg.hidden = false; msg.textContent = errors[0]; return; }
+  msg.hidden = true;
+  model = runPagan(ui.seqs.map((s) => ({ name: s.name, seq: s.seq.toUpperCase() })), ancestorNames(), ui.params);
+  buildSteps();
+  ui.step = keepStep ? Math.min(ui.step, steps.length - 1) : 0;
+  ui.focus = null; ui.col = null;
+  renderStepList();
+  drawTree();
+  renderStage();
+}
+let debounce = null;
+const later = (fn) => { clearTimeout(debounce); debounce = setTimeout(fn, 220); };
+
+function renderSeqInputs() {
+  const list = document.getElementById('seq-list');
+  list.replaceChildren();
+  ui.seqs.forEach((s, k) => {
+    const name = h('input', { type: 'text', class: 'name', id: `seq-name-${k}`, value: s.name, maxlength: 5, 'aria-label': `Name of sequence ${k + 1}`, spellcheck: 'false', autocomplete: 'off',
+      oninput: (ev) => { s.name = ev.target.value.trim(); markCustom(); later(() => recompute()); } });
+    const seq = h('input', { type: 'text', class: 'seq', id: `seq-${k}`, value: s.seq, maxlength: MAX_LEN + 6, 'aria-label': `Sequence ${k + 1}`, spellcheck: 'false', autocomplete: 'off',
+      oninput: (ev) => { s.seq = ev.target.value.trim().toUpperCase(); markCustom(); later(() => recompute()); } });
+    const del = h('button', { class: 'btn icon ghost', type: 'button', 'aria-label': `Remove ${s.name || `sequence ${k + 1}`}`, title: 'Remove', disabled: ui.seqs.length <= 2,
+      onclick: () => { ui.seqs.splice(k, 1); markCustom(); renderSeqInputs(); recompute(); } }, '×');
+    list.append(h('div', { class: 'seq-row' }, name, seq, del));
+  });
+  document.getElementById('add-seq').disabled = ui.seqs.length >= MAX_SEQS;
+  document.getElementById('seq-count').textContent = `${ui.seqs.length} of ${MAX_SEQS} · A C G T, up to ${MAX_LEN}`;
+}
+function markCustom() {
+  if (ui.preset !== 'custom') { ui.preset = 'custom'; document.getElementById('preset').value = 'custom'; }
+}
+function renderParamInputs() {
+  const grid = document.getElementById('param-grid');
+  grid.replaceChildren();
+  for (const [key, label] of PARAM_FIELDS) {
+    if (key === 'sub') { grid.append(h('div', { class: 'sub' }, label)); continue; }
+    grid.append(h('label', { class: 'field', for: `p-${key}` }, label,
+      h('input', { type: 'number', id: `p-${key}`, step: 0.5, value: ui.params[key],
+        oninput: (ev) => { ui.params[key] = ev.target.value === '' ? NaN : Number(ev.target.value); later(() => recompute()); } })));
+  }
+}
+function initForm() {
+  const sel = document.getElementById('preset');
+  for (const [key, p] of Object.entries(PRESETS)) sel.append(h('option', { value: key }, p.label));
+  sel.value = ui.preset;
+  sel.addEventListener('change', () => {
+    ui.preset = sel.value;
+    const p = PRESETS[ui.preset];
+    if (p.seqs) ui.seqs = p.seqs.map(([name, seq]) => ({ name, seq }));
+    renderSeqInputs();
+    recompute({ keepStep: false });
+  });
+  document.getElementById('add-seq').addEventListener('click', () => {
+    if (ui.seqs.length >= MAX_SEQS) return;
+    const taken = new Set(ui.seqs.map((s) => s.name));
+    let n = ui.seqs.length + 1;
+    while (taken.has(`s${n}`)) n++;
+    const base = ui.seqs[ui.seqs.length - 1].seq || 'ACGT';
+    ui.seqs.push({ name: `s${n}`, seq: base });
+    markCustom();
+    renderSeqInputs();
+    recompute();
+    document.getElementById(`seq-${ui.seqs.length - 1}`).focus();
+  });
+  document.getElementById('reset-params').addEventListener('click', () => {
+    ui.params = { ...DEFAULT_PARAMS };
+    renderParamInputs();
+    recompute();
+  });
+  renderSeqInputs();
+  renderParamInputs();
+}
+
+document.addEventListener('keydown', (ev) => {
+  const tag = (ev.target.tagName || '').toLowerCase();
+  if (['input', 'select', 'textarea'].includes(tag) || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+  if (ev.key === 'ArrowRight') { ev.preventDefault(); goTo(ui.step + 1); }
+  else if (ev.key === 'ArrowLeft') { ev.preventDefault(); goTo(ui.step - 1); }
+  else if (ev.key === ' ' && activePlayer && tag !== 'button') { ev.preventDefault(); activePlayer.toggle(); }
+});
+
+initForm();
+recompute({ keepStep: false });
+</script>
+</body>
+</html>
