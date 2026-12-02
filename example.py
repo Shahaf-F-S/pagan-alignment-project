@@ -6,23 +6,29 @@ A simplified, educational version of PAGAN's core idea
 * Two graphs are aligned with a Gotoh-style (affine gap) dynamic programme in
   which a cell can be reached from *every* incoming edge of a vertex, so the
   path may jump over a fragment through a weighted skip edge.
-* The alignment becomes the graph of the parent node: characters seen in only
-  one child are uncertain (insertion or deletion?) and get a skip edge around
-  them (Fig. 1b); fragments the path jumped over are kept, but the edges
-  flanking them are recorded as unused (Fig. 1c).
+* The alignment becomes the graph of the parent node, which takes over the
+  edges of both children. A character seen in only one child is uncertain
+  (insertion or deletion?), so the parent can reach the next vertex through
+  it or, over the other child's edge, around it (Fig. 1b). Fragments the path
+  jumped over are kept, and the unused edges touching the path are penalised
+  and marked unused (Fig. 1c).
 * New sequences are added to a target node one after the other, each
   alignment creating a new parent node for the next one (Fig. 2).
 
+``pagan_algorithm.md`` defines exactly what this code computes.
+
 Not the real PAGAN: substitutions get a toy nucleotide score
 (match / transition / transversion) instead of the log-odds score of Eq. (1),
-and edge weights are fixed constants instead of being re-estimated from the
-phylogenetic evidence.
+and an edge's weight follows the paper's default rule, the number of
+alignments since the edge was last used, taken linear with slope
+``unused_weight``.
 """
 
+from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from itertools import groupby
+from itertools import groupby, pairwise
 from typing import Literal, NamedTuple, Self
 
 type VertexId = int
@@ -53,10 +59,10 @@ class ScoringScheme:
     transversion: Score = -1.0
     gap_open: Score = 3.0
     gap_extend: Score = 1.0
-    # Edge weights, added to the score of every path that uses the edge.
-    skip_weight: Weight = -1.0  # jump over characters seen in one child only
-    bypass_weight: Weight = 0.0  # jump over a fragment already passed over once
-    unused_weight: Weight = -2.0  # enter or leave a passed-over fragment
+    # Added to an edge's weight each time an alignment leaves it unused while
+    # touching the path; a used edge goes back to 0. Edge weights are added to
+    # the score of every path that uses the edge.
+    unused_weight: Weight = -2.0
 
     def substitution(self, x_states: States, y_states: States) -> Score:
         """Toy stand-in for Eq. (1), on sets of possible character states."""
@@ -83,7 +89,9 @@ class Edge:
     source: VertexId
     target: VertexId
     weight: Weight = 0.0
-    used: bool = True  # False: flanks a passed-over fragment ('*' in Fig. 1c)
+    # Left unused, with an end on the path, by the alignment that built this
+    # graph ('*' in Fig. 1c; U_Z in Section 7.4).
+    unused: bool = False
 
 
 class SequenceGraph:
@@ -91,8 +99,13 @@ class SequenceGraph:
 
     Vertices ``1..size`` hold sets of possible character states in
     topological order; ``0`` is a virtual start and ``size + 1`` a virtual end
-    (``s`` and ``e`` in Fig. 1). The backbone ``v - 1 -> v`` always exists, so
-    a skip edge ``u -> v`` jumps over exactly the vertices ``u + 1 .. v - 1``.
+    (``s`` and ``e`` in Fig. 1). Every edge points forward, so an edge
+    ``u -> v`` jumps over exactly the vertices ``u + 1 .. v - 1``. Every
+    vertex except the start has an incoming edge and every vertex except the
+    end has an outgoing one; there need not be an edge ``v - 1 -> v``.
+
+    The incoming edges of a vertex are kept nearest source first, which makes
+    ``fill_tables`` break ties as Section 5 prescribes.
 
     ``rows`` is the multiple alignment of the leaf sequences below this node:
     one character, or ``'-'``, per vertex for every leaf.
@@ -146,7 +159,7 @@ class SequenceGraph:
         source: VertexId,
         target: VertexId,
         weight: Weight = 0.0, *,
-        used: bool = True
+        unused: bool = False
     ) -> None:
         if not (self.START <= source < target <= self.end):
             raise ValueError(
@@ -154,7 +167,12 @@ class SequenceGraph:
                 f"forward edge of the graph"
             )
 
-        self._incoming[target].append(Edge(source, target, weight, used))
+        if self.has_edge(source, target):
+            raise ValueError(f"edge {source} -> {target} already exists")
+
+        incoming = self._incoming[target]
+        incoming.append(Edge(source, target, weight, unused))
+        incoming.sort(key=lambda edge: -edge.source)
 
     def has_edge(self, source: VertexId, target: VertexId) -> bool:
         return any(edge.source == source for edge in self._incoming[target])
@@ -195,7 +213,7 @@ def _format_incoming(edge: Edge) -> str:
     if edge.weight:
         text += f"(w={edge.weight:g})"
 
-    if not edge.used:
+    if edge.unused:
         text += "*"
 
     return text
@@ -316,7 +334,9 @@ def fill_tables(
 ) -> tuple[dict[State, ScoreTable], dict[Cell, Cell]]:
     """Fill the three score tables and record the best move into every cell.
 
-    Ties are broken in favour of the first move found by ``moves_into``.
+    Ties are broken in favour of the first move found by ``moves_into``. As
+    incoming edges are kept nearest source first, this is the rule of
+    Section 5: the largest k, then the largest l, then M before X before Y.
     """
     tables = {state: [[NEG_INF] * (y.end + 1) for _ in range(x.end + 1)] for state in State}
     backpointers: dict[Cell, Cell] = {}
@@ -380,12 +400,12 @@ def align_graphs(
     return Alignment(score=best, columns=traceback(x, y, backpointers))
 
 
-class Support(StrEnum):
-    """What the alignment says about one vertex of the parent graph."""
+class EdgeUse(StrEnum):
+    """What an alignment did with one edge of a child graph (Section 7.4)."""
 
-    BOTH = "both"  # matched: present in the parent
-    ONE_CHILD = "one"  # gap column: an insertion or a deletion?
-    PASSED_OVER = "passed"  # jumped over: kept, but its flanking edges are unused
+    USED = "used"  # on the path: its weight restarts at 0
+    UNUSED = "unused"  # off the path but with an end on it: penalised, '*'
+    INSIDE = "inside"  # inside a jumped-over fragment: weight unchanged
 
 
 def build_ancestor(
@@ -394,21 +414,20 @@ def build_ancestor(
     alignment: Alignment,
     scheme: ScoringScheme = DEFAULT_SCHEME,
 ) -> SequenceGraph:
+    """The parent graph (Section 7): one vertex per alignment column, and
+    every edge of both children carried over to the columns of its ends."""
     states: list[States] = []
-    support: list[Support] = []
     rows: dict[str, list[str]] = {name: [] for name in (*x.rows, *y.rows)}
 
     for column in alignment.columns:
         if column.x is not None and column.y is not None:
             x_states, y_states = x.states[column.x], y.states[column.y]
             states.append(x_states & y_states or x_states | y_states)  # Fitch parsimony
-            support.append(Support.BOTH)
 
         else:
             child, vertex = (x, column.x) if column.x is not None else (y, column.y)
             assert vertex is not None
             states.append(child.states[vertex])
-            support.append(Support.PASSED_OVER if column.passed_over else Support.ONE_CHILD)
 
         for child, vertex in ((x, column.x), (y, column.y)):
             for name, row in child.rows.items():
@@ -416,53 +435,63 @@ def build_ancestor(
 
     parent = SequenceGraph(states, rows={name: "".join(row) for name, row in rows.items()})
 
-    def is_passed_over(vertex: VertexId) -> bool:
-        if vertex in (parent.START, parent.end):
-            return False
+    # An edge both children give is added once. A used copy wins outright;
+    # otherwise the larger weight is kept.
+    copies: defaultdict[tuple[VertexId, VertexId], list[tuple[Weight, EdgeUse]]] = defaultdict(list)
 
-        return support[vertex - 1] is Support.PASSED_OVER
+    for child, side in ((x, "x"), (y, "y")):
+        for source, target, weight, use in _carry_over(child, side, alignment.columns, scheme):
+            copies[source, target].append((weight, use))
 
-    def connect(source: VertexId, target: VertexId, weight: Weight) -> None:
-        """Edges entering or leaving a passed-over fragment are recorded as unused."""
-        if is_passed_over(source) != is_passed_over(target):
-            parent.add_edge(source, target, weight + scheme.unused_weight, used=False)
+    for (source, target), found in copies.items():
+        uses = {use for _, use in found}
+
+        if EdgeUse.USED in uses:
+            parent.add_edge(source, target)
 
         else:
-            parent.add_edge(source, target, weight)
-
-    for vertex in range(1, parent.end + 1):
-        connect(vertex - 1, vertex, 0.0)
-
-    # Skip edges: one around every run of uncertain vertices (Fig. 1b), a
-    # bypass around every passed-over fragment (Fig. 1c) and, where the two
-    # kinds of run touch, one around the whole stretch.
-    for first, last in _runs(support, {Support.ONE_CHILD}):
-        connect(first - 1, last + 1, scheme.skip_weight)
-
-    for first, last in _runs(support, {Support.PASSED_OVER}):
-        connect(first - 1, last + 1, scheme.bypass_weight)
-
-    for first, last in _runs(support, {Support.ONE_CHILD, Support.PASSED_OVER}):
-        if not parent.has_edge(first - 1, last + 1):
-            connect(first - 1, last + 1, scheme.skip_weight)
+            weight = max(weight for weight, _ in found)
+            parent.add_edge(source, target, weight, unused=EdgeUse.UNUSED in uses)
 
     return parent
 
 
-def _runs(support: Sequence[Support], kinds: set[Support]) -> list[tuple[VertexId, VertexId]]:
-    """Maximal runs ``(first, last)`` of vertices whose support is in ``kinds``."""
-    runs = []
-    vertex = 1
+def _carry_over(
+    child: SequenceGraph,
+    side: Literal["x", "y"],
+    columns: Sequence[Column],
+    scheme: ScoringScheme,
+) -> Iterator[tuple[VertexId, VertexId, Weight, EdgeUse]]:
+    """Every edge of one child, moved to the columns of its ends, with the
+    weight it takes in the parent."""
+    to_parent = {child.START: SequenceGraph.START, child.end: len(columns) + 1}
+    visited = [child.START]
 
-    for in_run, group in groupby(support, key=lambda kind: kind in kinds):
-        length = sum(1 for _ in group)
+    for column_index, column in enumerate(columns, 1):
+        vertex = getattr(column, side)
 
-        if in_run:
-            runs.append((vertex, vertex + length - 1))
+        if vertex is not None:
+            to_parent[vertex] = column_index
 
-        vertex += length
+            if not column.passed_over:
+                visited.append(vertex)
 
-    return runs
+    visited.append(child.end)
+    used = set(pairwise(visited))
+    on_path = set(visited)
+    assert all(child.has_edge(*edge) for edge in used), "the path left the graph"
+
+    for edge in child.edges():
+        source, target = to_parent[edge.source], to_parent[edge.target]
+
+        if (edge.source, edge.target) in used:
+            yield source, target, 0.0, EdgeUse.USED
+
+        elif edge.source in on_path or edge.target in on_path:
+            yield source, target, edge.weight + scheme.unused_weight, EdgeUse.UNUSED
+
+        else:
+            yield source, target, edge.weight, EdgeUse.INSIDE
 
 
 @dataclass(frozen=True, slots=True)
@@ -561,6 +590,13 @@ def main() -> None:
     print(y)
     print("Multiple alignment below Y:")
     print(format_msa(y, "Y"))
+
+    d = SequenceGraph.from_sequence("GCGATG", "D")
+    alignment_xd = align_graphs(x, d)
+    print(f"\nSupplementary Fig. 3e: align X with D instead: score {alignment_xd.score:g}")
+    print(format_alignment(x, d, alignment_xd, ("X", "D")))
+    print("Ancestor Z (X's edge from 2 to 5 went unused: it is kept, penalised and marked '*'):")
+    print(build_ancestor(x, d, alignment_xd))
 
     print("\nFig. 2: adding new sequences r1, r2 progressively to the target node X")
     for step_number, step in enumerate(add_queries(x, {"r1": "ACTAG", "r2": "ACGGTAG"}), 1):

@@ -354,7 +354,7 @@ const GLYPH = { M: '↘', X: '↓', Y: '→' };
 const STATE_NAME = { M: 'match', X: 'x vs gap', Y: 'gap vs y' };
 const TRANSITIONS = new Set(['AG', 'CT']);
 const IUPAC = { AG: 'R', CT: 'Y', AC: 'M', GT: 'K', CG: 'S', AT: 'W', CGT: 'B', AGT: 'D', ACT: 'H', ACG: 'V', ACGT: 'N' };
-const DEFAULT_PARAMS = { match: 2, transition: 0, transversion: -1, gapOpen: 3, gapExtend: 1, skipWeight: -1, bypassWeight: 0, unusedWeight: -2 };
+const DEFAULT_PARAMS = { match: 2, transition: 0, transversion: -1, gapOpen: 3, gapExtend: 1, unusedWeight: -2 };
 
 const normStates = (chars) => [...new Set(chars)].sort().join('');
 const iupac = (states) => (states.length === 1 ? states : (IUPAC[states] || 'N'));
@@ -371,9 +371,12 @@ class SeqGraph {
   }
   get size() { return this.states.length - 2; }
   get end() { return this.states.length - 1; }
-  addEdge(source, target, weight = 0, used = true) {
+  /** Incoming edges are kept nearest source first, so fillTables breaks ties as pagan_algorithm.md Section 5 says. */
+  addEdge(source, target, weight = 0, unused = false) {
     if (!(source >= 0 && source < target && target <= this.end)) throw new Error(`edge ${source} -> ${target} is not a forward edge`);
-    this.incoming[target].push({ source, target, weight, used });
+    if (this.hasEdge(source, target)) throw new Error(`edge ${source} -> ${target} already exists`);
+    this.incoming[target].push({ source, target, weight, unused });
+    this.incoming[target].sort((a, b) => b.source - a.source);
   }
   hasEdge(source, target) { return this.incoming[target].some((e) => e.source === source); }
   edges() { return this.incoming.flat(); }
@@ -454,19 +457,11 @@ function traceback(x, y, back) {
   return { columns: rev.reverse(), cells: cells.reverse() };
 }
 
-function runs(support, kinds) {
-  const out = [];
-  let v = 1;
-  while (v <= support.length) {
-    if (kinds.includes(support[v - 1])) {
-      const first = v;
-      while (v <= support.length && kinds.includes(support[v - 1])) v++;
-      out.push([first, v - 1]);
-    } else v++;
-  }
-  return out;
-}
-
+/**
+ * The parent graph (pagan_algorithm.md Section 7): one vertex per alignment column, and every
+ * edge of both children carried over to the columns of its ends. `support` only labels the
+ * columns for display.
+ */
 function buildAncestor(x, y, columns, P) {
   const states = [], support = [];
   const rows = [...x.rows, ...y.rows].map((r) => ({ name: r.name, chars: [] }));
@@ -486,16 +481,47 @@ function buildAncestor(x, y, columns, P) {
     for (const r of y.rows) rows[k++].chars.push(col.y !== null ? r.row[col.y - 1] : '-');
   }
   const parent = new SeqGraph(states, rows.map((r) => ({ name: r.name, row: r.chars.join('') })), support);
-  const passed = (v) => v !== 0 && v !== parent.end && support[v - 1] === 'passed';
-  const connect = (s, t, w) => {
-    if (passed(s) !== passed(t)) parent.addEdge(s, t, w + P.unusedWeight, false);
-    else parent.addEdge(s, t, w);
-  };
-  for (let v = 1; v <= parent.end; v++) connect(v - 1, v, 0);
-  for (const [f, l] of runs(support, ['one'])) connect(f - 1, l + 1, P.skipWeight);
-  for (const [f, l] of runs(support, ['passed'])) connect(f - 1, l + 1, P.bypassWeight);
-  for (const [f, l] of runs(support, ['one', 'passed'])) if (!parent.hasEdge(f - 1, l + 1)) connect(f - 1, l + 1, P.skipWeight);
+  // An edge both children give is added once. A used copy wins outright; otherwise the larger weight is kept.
+  const copies = new Map();
+  for (const [child, side] of [[x, 'x'], [y, 'y']]) {
+    for (const c of carryOver(child, side, columns, P)) {
+      const key = `${c.source}>${c.target}`;
+      if (!copies.has(key)) copies.set(key, { source: c.source, target: c.target, found: [] });
+      copies.get(key).found.push(c);
+    }
+  }
+  for (const { source, target, found } of copies.values()) {
+    if (found.some((c) => c.use === 'used')) parent.addEdge(source, target);
+    else parent.addEdge(source, target, Math.max(...found.map((c) => c.weight)), found.some((c) => c.use === 'unused'));
+  }
   return parent;
+}
+
+/**
+ * Every edge of one child, moved to the columns of its ends, with the weight it takes in the parent.
+ * use: 'used' (on the path: weight restarts at 0), 'unused' (off the path but with an end on it:
+ * penalised, '*') or 'inside' (inside a jumped-over fragment: weight unchanged).
+ */
+function carryOver(child, side, columns, P) {
+  const toParent = new Map([[0, 0], [child.end, columns.length + 1]]);
+  const visited = [0];
+  columns.forEach((col, k) => {
+    const v = col[side];
+    if (v !== null) {
+      toParent.set(v, k + 1);
+      if (!col.passed) visited.push(v);
+    }
+  });
+  visited.push(child.end);
+  const used = new Set(visited.slice(1).map((v, k) => `${visited[k]}>${v}`));
+  const onPath = new Set(visited);
+  if (![...used].every((key) => { const [s, t] = key.split('>').map(Number); return child.hasEdge(s, t); })) throw new Error('the path left the graph');
+  return child.edges().map((e) => {
+    const source = toParent.get(e.source), target = toParent.get(e.target);
+    if (used.has(`${e.source}>${e.target}`)) return { source, target, weight: 0, use: 'used' };
+    if (onPath.has(e.source) || onPath.has(e.target)) return { source, target, weight: e.weight + P.unusedWeight, use: 'unused' };
+    return { source, target, weight: e.weight, use: 'inside' };
+  });
 }
 
 /** Progressive alignment along the caterpillar tree (((s1, s2), s3), ...). */
@@ -522,6 +548,7 @@ window.PAGAN = { runPagan, fromSequence, fillTables, traceback, buildAncestor, D
 const PRESETS = {
   fig1: { label: 'Fig. 1: A, B and C', seqs: [['A', 'ACGGTG'], ['B', 'ACCG'], ['C', 'GCTG']], anc: ['X', 'Y'] },
   fig2: { label: 'Fig. 2: new queries added to X', seqs: [['A', 'ACGGTG'], ['B', 'ACCG'], ['r1', 'ACTAG'], ['r2', 'ACGGTAG']], anc: ['X', 'p1', 'p2'] },
+  fig3e: { label: 'Supp. Fig. 3e: A, B and D', seqs: [['A', 'ACGGTG'], ['B', 'ACCG'], ['D', 'GCGATG']], anc: ['X', 'Z'] },
   custom: { label: 'Your own sequences', seqs: null, anc: null },
 };
 const PARAM_FIELDS = [
@@ -530,7 +557,7 @@ const PARAM_FIELDS = [
   ['sub', 'Gaps (affine)'],
   ['gapOpen', 'Gap open'], ['gapExtend', 'Gap extend'],
   ['sub', 'Edge weights'],
-  ['skipWeight', 'Skip uncertain'], ['bypassWeight', 'Bypass passed-over'], ['unusedWeight', 'Unused edge'],
+  ['unusedWeight', 'Unused edge'],
 ];
 const MAX_SEQS = 6, MAX_LEN = 14;
 
@@ -612,14 +639,14 @@ function drawGraph(graph, o) {
     const a1 = o.pos(e.source), a2 = o.pos(e.target);
     const isSkip = e.target - e.source > 1;
     const onPath = pathEdges.has(`${e.source}>${e.target}`);
-    const cls = ['edge', isSkip && 'skip', !e.used && 'unused', onPath && 'on-path'].filter(Boolean).join(' ');
-    const marker = onPath ? 'url(#arr-accent)' : !e.used ? 'url(#arr-faint)' : isSkip ? 'url(#arr-skip)' : 'url(#arr-ink)';
+    const cls = ['edge', isSkip && 'skip', e.unused && 'unused', onPath && 'on-path'].filter(Boolean).join(' ');
+    const marker = onPath ? 'url(#arr-accent)' : e.unused ? 'url(#arr-faint)' : isSkip ? 'url(#arr-skip)' : 'url(#arr-ink)';
     const tip = svgTitle(`${o.name ? o.name + ': ' : ''}edge ${graph.label(e.source)}${e.source} → ${graph.label(e.target)}${e.target}` +
-      ` · weight ${fmt(e.weight)}${isSkip ? ' · skip edge' : ''}${e.used ? '' : ' · unused (flanks a passed-over fragment)'}`);
+      ` · weight ${fmt(e.weight)}${isSkip ? ' · skip edge' : ''}${e.unused ? ' · left unused by the alignment that built this graph (*)' : ''}`);
     if (!isSkip) {
       const [x1, y1] = o.map(a1 + rad(e.source) + 1, 0), [x2, y2] = o.map(a2 - rad(e.target) - 2, 0);
       g.append(sv('line', { x1, y1, x2, y2, class: cls, 'marker-end': marker }, tip));
-      if (!e.used) {
+      if (e.unused) {
         const [tx, ty] = o.map((a1 + a2) / 2, -6);
         g.append(sv('text', { x: tx + (vertical ? -2 : 0), y: ty + (vertical ? 4 : 0), class: 'edge-note', 'text-anchor': vertical ? 'end' : 'middle' }, '*'));
       }
@@ -634,8 +661,8 @@ function drawGraph(graph, o) {
       const [lx, ly] = o.map((a1 + a2) / 2, apex - (vertical ? 4 : 4));
       g.append(sv('text', {
         x: lx, y: ly + (vertical ? 3.5 : 0), 'text-anchor': vertical ? 'end' : 'middle',
-        class: `edge-label${e.used ? '' : ' unused'}${onPath ? ' on-path' : ''}`,
-      }, fmt(e.weight) + (e.used ? '' : '*')));
+        class: `edge-label${e.unused ? ' unused' : ''}${onPath ? ' on-path' : ''}`,
+      }, fmt(e.weight) + (e.unused ? '*' : '')));
     }
   }
   for (let v = 0; v <= graph.end; v++) {
@@ -647,7 +674,7 @@ function drawGraph(graph, o) {
     const code = graph.label(v);
     const support = graph.supportOf(v);
     const cls = ['vx', support !== 'both' && support, pathVertices.has(v) && 'on-path', o.hot === v && 'hot'].filter(Boolean).join(' ');
-    const ins = graph.incoming[v].map((e) => `${e.source === 0 ? 's' : e.source}${e.weight ? ` (w ${fmt(e.weight)})` : ''}${e.used ? '' : '*'}`).join(', ');
+    const ins = graph.incoming[v].map((e) => `${e.source === 0 ? 's' : e.source}${e.weight ? ` (w ${fmt(e.weight)})` : ''}${e.unused ? '*' : ''}`).join(', ');
     const supportText = { both: '', one: ' · uncertain: seen in one child only', passed: ' · passed over by the alignment' }[support];
     g.append(sv('circle', { cx, cy, r: R, class: cls },
       svgTitle(`${o.name ? o.name + ' ' : ''}vertex ${v}: ${code} = ${setText(graph.states[v])}${supportText}\nincoming edges from ${ins}`)));
@@ -983,8 +1010,21 @@ const vLabel = (graph, v) => (v === 0 ? 's' : v === graph.end ? 'e' : String(v))
 function describeSkips(graph, name, axis) {
   const skips = skipEdges(graph);
   if (!skips.length) return null;
-  const list = skips.map((e) => `${vLabel(graph, e.source)}→${vLabel(graph, e.target)} (w ${fmt(e.weight)}${e.used ? '' : ', unused'})`).join(', ');
+  const list = skips.map((e) => `${vLabel(graph, e.source)}→${vLabel(graph, e.target)} (w ${fmt(e.weight)}${e.unused ? ', unused' : ''})`).join(', ');
   return `${name} has skip edge${skips.length > 1 ? 's' : ''} ${list}: a ${axis === 'x' ? 'row' : 'column'} is also filled from the ${axis === 'x' ? 'row' : 'column'} its skip edge starts at.`;
+}
+/** Maximal runs [first, last] of parent vertices whose column support is one of `kinds`. */
+function runs(support, kinds) {
+  const out = [];
+  let v = 1;
+  while (v <= support.length) {
+    if (kinds.includes(support[v - 1])) {
+      const first = v;
+      while (v <= support.length && kinds.includes(support[v - 1])) v++;
+      out.push([first, v - 1]);
+    } else v++;
+  }
+  return out;
 }
 function passedFragments(m) {
   const out = [];
@@ -1071,8 +1111,8 @@ function renderIntro(st, narrative, body) {
   const first = model.merges[0];
   narrative.append(
     para('A sequence is the simplest graph: a start vertex ', h('b', {}, 's'), ', one vertex per character, an end vertex ', h('b', {}, 'e'),
-      ', and an edge from each vertex to the next. Graphs can carry more than that. An ancestral graph has extra ',
-      h('em', {}, 'skip edges'), ' around characters whose presence is uncertain, so a later alignment can take either route.'),
+      ', and an edge from each vertex to the next. Graphs can carry more than that. An ancestral graph takes over the edges of both children, so it has extra ',
+      h('em', {}, 'skip edges'), ' around characters whose presence is uncertain, and a later alignment can take either route.'),
     para(`The guide tree in the left rail sets the order: ${first.xName} and ${first.yName} are aligned first to build ${first.name}; ` +
       (model.merges.length > 1 ? `then each next sequence is aligned against the newest ancestor (${model.merges.slice(1).map((m) => `${m.yName} → ${m.name}`).join(', ')}).` : 'that ancestor is the root.')));
   const P = ui.params;
@@ -1097,9 +1137,7 @@ function renderIntro(st, narrative, body) {
         h('dt', {}, fmtSigned(P.transition)), h('dd', {}, 'transition: A↔G or C↔T'),
         h('dt', {}, fmtSigned(P.transversion)), h('dd', {}, 'transversion: any other pair'),
         h('dt', {}, `−${fmt(P.gapOpen)} / −${fmt(P.gapExtend)}`), h('dd', {}, 'open / extend a gap (affine, as in Gotoh 1982)'),
-        h('dt', {}, fmt(P.skipWeight)), h('dd', {}, 'skip edge around characters seen in one child only'),
-        h('dt', {}, fmt(P.bypassWeight)), h('dd', {}, 'bypass edge around a passed-over fragment'),
-        h('dt', {}, fmt(P.unusedWeight)), h('dd', {}, 'extra weight on an unused edge, marked *')))));
+        h('dt', {}, fmtSigned(P.unusedWeight)), h('dd', {}, 'added to an edge each time an alignment leaves it unused (marked *); a used edge goes back to 0')))));
 }
 
 /* ---- Step: fill ---- */
@@ -1234,21 +1272,21 @@ function columnInspector(m, c) {
     const [graph, vv, axis, name, other] = col.x !== null ? [m.x, col.x, 'x', m.xName, m.yName] : [m.y, col.y, 'y', m.yName, m.xName];
     if (sup === 'one') {
       out.push(h('p', { style: 'margin:0' }, `${axis}${vv} `, vchip(graph.label(vv)), ` of ${name} is aligned with a gap in ${other}.`));
-      out.push(h('p', { class: 'insp-note' }, `One child has it, the other does not: either it was inserted in ${name}'s lineage or deleted in ${other}'s. Alignment alone cannot tell, so the vertex stays and a skip edge lets later alignments go around it.`));
+      out.push(h('p', { class: 'insp-note' }, `One child has it, the other does not: either it was inserted in ${name}'s lineage or deleted in ${other}'s. Alignment alone cannot tell, so the vertex stays, and the edge of ${other} across this position comes over too, letting later alignments go around it.`));
     } else {
       out.push(h('p', { style: 'margin:0' }, `${axis}${vv} `, vchip(graph.label(vv)), ` of ${name} was passed over: the path jumped across it along a skip edge.`));
-      out.push(h('p', { class: 'insp-note' }, `${other} lacks it as well, which points to an insertion in a lineage below ${name}. As in the paper's Fig. 1c, the vertex is kept, the edges flanking the fragment are recorded as unused (*), and a bypass edge goes around it.`));
+      out.push(h('p', { class: 'insp-note' }, `${other} lacks it as well, which points to an insertion in a lineage below ${name}. As in the paper's Fig. 1c, the vertex is kept. The edge the path jumped along comes over with weight 0, and the unused edges joining the fragment to the path get ${fmtSigned(ui.params.unusedWeight)} and are marked unused (*).`));
     }
   }
   const ins = par.incoming[v].map((e) => h('div', { class: 'cand' },
     h('span', { class: 'from' }, `from ${vLabel(par, e.source)}`),
-    h('span', {}, `w ${fmt(e.weight)}`, ' ', e.target - e.source > 1 ? chip('skip', 'skip') : null, e.used ? null : [' ', chip('unused *', 'passed')]),
+    h('span', {}, `w ${fmt(e.weight)}`, ' ', e.target - e.source > 1 ? chip('skip', 'skip') : null, e.unused ? [' ', chip('unused *', 'passed')] : null),
     h('span', {})));
   out.push(h('div', { class: 'insp-block' }, h('h4', {}, h('span', {}, `Edges into ${m.name} vertex ${v}`)), ins));
   const over = par.edges().filter((e) => e.source < v && e.target > v);
   if (over.length) {
     out.push(h('div', { class: 'insp-block' }, h('h4', {}, h('span', {}, 'Edges that skip this vertex')),
-      over.map((e) => h('div', { class: 'cand' }, h('span', { class: 'from' }, `${vLabel(par, e.source)} → ${vLabel(par, e.target)}`), h('span', {}, `w ${fmt(e.weight)}`, e.used ? null : [' ', chip('unused *', 'passed')]), h('span', {})))));
+      over.map((e) => h('div', { class: 'cand' }, h('span', { class: 'from' }, `${vLabel(par, e.source)} → ${vLabel(par, e.target)}`), h('span', {}, `w ${fmt(e.weight)}`, e.unused ? [' ', chip('unused *', 'passed')] : null), h('span', {})))));
   }
   return out;
 }
@@ -1257,15 +1295,20 @@ function renderAncestor(st, narrative, body) {
   const nBoth = par.support.filter((s) => s === 'both').length;
   const ambig = m.columns.map((c, k) => ({ c, k })).filter(({ c, k }) => par.support[k] === 'both' && par.states[k + 1].length > 1);
   const oneRuns = runs(par.support, ['one']), passedRuns = runs(par.support, ['passed']);
-  const unused = par.edges().filter((e) => !e.used).length;
+  const unused = par.edges().filter((e) => e.unused).length;
   const count = (n, one, many) => `${n === 1 ? 'One' : n} ${n === 1 ? one : many}`;
   narrative.append(
     para(`Each column of the alignment becomes one vertex of ${m.name}. The ${nBoth} matched column${nBoth === 1 ? '' : 's'} take the Fitch parsimony state: the intersection of the two state sets, or their union when they share nothing` +
       (ambig.length ? ` (here ${ambig.map(({ k }) => `column ${k + 1} → ${par.label(k + 1)}`).join(', ')}).` : '.')),
-    para(oneRuns.length
-      ? `${count(oneRuns.length, 'stretch', 'stretches')} of characters seen in only one child ${oneRuns.length > 1 ? 'get' : 'gets'} a skip edge (w ${fmt(ui.params.skipWeight)}) around ${oneRuns.length > 1 ? 'them' : 'it'}: insertion or deletion is still open, so the graph keeps both hypotheses.`
-      : 'No column has a character from one child only, so no new uncertainty is recorded.',
-      passedRuns.length ? ` ${count(passedRuns.length, 'passed-over fragment is', 'passed-over fragments are')} kept with ${unused} unused edge${unused === 1 ? '' : 's'} (*) and a bypass edge, so the next alignment is pushed to go around ${passedRuns.length > 1 ? 'them' : 'it'}.` : ''));
+    para(`${m.name} takes over every edge of ${m.xName} and ${m.yName}, moved to the columns of its ends; an edge both children have is kept once. `,
+      oneRuns.length
+        ? `${count(oneRuns.length, 'stretch', 'stretches')} of characters seen in only one child can therefore be passed through or jumped over, along the other child's edge: insertion or deletion is still open, so the graph keeps both hypotheses.`
+        : 'No column has a character from one child only, so no new uncertainty is recorded.'),
+    para('An edge\'s weight records how long ago it was last used: every edge on the alignment path goes back to 0. ',
+      unused
+        ? `${count(unused, 'edge', 'edges')} the path left unused while touching it ${unused === 1 ? 'gets' : 'get'} ${fmtSigned(ui.params.unusedWeight)} and ${unused === 1 ? 'is' : 'are'} marked *` +
+          (passedRuns.length ? `, including the edges joining the passed-over fragment${passedRuns.length > 1 ? 's' : ''} to the path. Edges inside a passed-over fragment keep their weight, so the penalty does not grow with its length.` : '.')
+        : 'No edge touching the path went unused, so nothing is penalised.'));
   const lay = layoutFor(m);
   const figBox = h('div', { class: 'scroll-x' });
   const inspector = h('div', { class: 'inspector', 'aria-live': 'polite' });
@@ -1274,7 +1317,7 @@ function renderAncestor(st, narrative, body) {
     h('figure', { class: 'fig' },
       h('figcaption', { class: 'fig-title' }, `Children aligned column by column, and the new graph ${m.name}`),
       figBox,
-      legend([['path', 'alignment path'], ['skip', 'skip / bypass edge (weight)'], ['unused', 'unused edge *'], ['v-one', 'uncertain vertex'], ['v-passed', 'passed-over vertex'], ['band-one', 'one-child column'], ['band-passed', 'passed-over column']])),
+      legend([['path', 'alignment path'], ['skip', 'skip edge (weight)'], ['unused', 'unused edge *'], ['v-one', 'uncertain vertex'], ['v-passed', 'passed-over vertex'], ['band-one', 'one-child column'], ['band-passed', 'passed-over column']])),
     inspector));
   body.append(h('figure', { class: 'fig' }, h('figcaption', { class: 'fig-title' }, `Multiple alignment below ${m.name}`), msaBox));
   if (ui.col === null) {
@@ -1315,7 +1358,7 @@ function renderMsa(st, narrative, body) {
     h('figure', { class: 'fig' },
       h('figcaption', { class: 'fig-title' }, `Root graph ${root.name}`),
       h('div', { class: 'scroll-x' }, drawGraphRows([{ graph: par, name: root.name, role: 'root' }])),
-      legend([['skip', 'skip / bypass edge'], ['unused', 'unused edge *'], ['v-one', 'uncertain'], ['v-passed', 'passed over']])),
+      legend([['skip', 'skip edge (weight)'], ['unused', 'unused edge *'], ['v-one', 'uncertain'], ['v-passed', 'passed over']])),
     h('figure', { class: 'fig' },
       h('figcaption', { class: 'fig-title' }, 'As FASTA'),
       pre,
