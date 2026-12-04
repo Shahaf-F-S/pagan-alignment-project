@@ -91,7 +91,10 @@ def wag_probabilities(distance: float) -> dict[tuple[str, str], float]:
     return dict(zip(product(AMINO_ACIDS, repeat=2), chain.from_iterable(total)))
 
 
-def _multiply(a: list[list[float]], b: list[list[float]]) -> list[list[float]]:
+def _multiply(
+    a: list[list[float]],
+    b: list[list[float]]
+) -> list[list[float]]:
     columns = list(zip(*b))
 
     return [[math.sumprod(row, column) for column in columns] for row in a]
