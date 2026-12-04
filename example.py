@@ -1,41 +1,38 @@
+# example.py
 
-from pagan.graph import Graph
-from pagan.utils import frequencies, leaf_rows
+from functools import partial
+
+from pagan.tree import Tree
+from pagan.utils import frequencies
 from pagan.score import (
-    AMINO_ACIDS, BASES, Scores,
+    AMINO_ACIDS, BASES,
     fixed_bases_scores, evolutionary_bases_scores,
     fixed_protein_scores, evolutionary_protein_scores
 )
-from pagan.alignment import complete
+from pagan.alignment import MultipleResults, complete_tree
 
 
-def show(name: str, sequences: dict[str, str], scores: Scores, alphabet: str = BASES) -> None:
-    """Align the sequences along the tree ((A, B), C), and print the result."""
-    a, b, c = (Graph.plain(sequence, alphabet) for sequence in sequences.values())
+def show(name: str, results: MultipleResults) -> None:
+    print(f"{name}:", ", ".join(f"{step.score:.3f}" for step in results.steps))
 
-    ab = complete(a, b, scores=scores)
-    abc = complete(ab.parent, c, scores=scores)
-
-    rows = leaf_rows({"A": sequences["A"]}, {"B": sequences["B"]}, ab.alignment.columns)
-    rows = leaf_rows(rows, {"C": sequences["C"]}, abc.alignment.columns)
-
-    print(f"{name}: A with B {ab.score:.3f}, then C {abc.score:.3f}")
-    print("\n".join(f"  {leaf}  {row}" for leaf, row in rows.items()))
+    for leaf, row in results.rows.items():
+        print(f"  {leaf}  {row}")
 
 
 def main() -> None:
     """DNA and protein, each with both scorings."""
-    distance = 2 * 0.1  # every branch of the tree is 0.1
+    tree = Tree.newick("((A:0.1,B:0.1):0.1,C:0.1);")
 
     dna = {"A": "ACGGTG", "B": "ACCG", "C": "GCTG"}  # Fig. 1 of the paper
+    dna_scores = partial(evolutionary_bases_scores, frequencies=frequencies(dna.values()))
 
-    show("DNA, fixed scores", dna, fixed_bases_scores())
-    show("DNA, scores of the paper", dna, evolutionary_bases_scores(distance, frequencies(dna.values())))
+    show("DNA, fixed scores", complete_tree(tree, dna, fixed_bases_scores(), BASES))
+    show("DNA, scores of the paper", complete_tree(tree, dna, dna_scores, BASES))
 
     protein = {"A": "MKTAYIAKQR", "B": "MKTIAKQR", "C": "MRTVAKER"}
 
-    show("Protein, fixed scores", protein, fixed_protein_scores(), AMINO_ACIDS)
-    show("Protein, scores of the paper", protein, evolutionary_protein_scores(distance), AMINO_ACIDS)
+    show("Protein, fixed scores", complete_tree(tree, protein, fixed_protein_scores(), AMINO_ACIDS))
+    show("Protein, scores of the paper", complete_tree(tree, protein, evolutionary_protein_scores, AMINO_ACIDS))
 
 
 if __name__ == "__main__":

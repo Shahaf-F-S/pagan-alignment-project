@@ -2,3 +2,4 @@
 
 from pagan.alignment.alignment import *
 from pagan.alignment.engine import *
+from pagan.alignment.multiple import *
