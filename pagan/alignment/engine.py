@@ -167,7 +167,7 @@ class Engine:
 
             x_states = x.states[a] if a is not None else frozenset()
             y_states = y.states[b] if b is not None else frozenset()
-            z.states.append(x_states & y_states or x_states | y_states)
+            z.states.append(self.scores.parent_states(x_states, y_states))
 
             if a in alignment.jumped_x:
                 z.ages.append(x.ages[a] + 1)
@@ -193,6 +193,7 @@ class Engine:
 
                 if z.ages[u] == z.ages[v] and (z.ages[u] > 0 or (k, i) in used):
                     z.weights[u, v] = 0.0
+
                 else:
                     z.weights[u, v] = weight + self.scores.unused
 

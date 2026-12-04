@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 
 from pagan.types import States, Edge
-from pagan.score import BASES
 
 
 __all__ = [
@@ -35,11 +34,14 @@ class Graph:
         return sources
 
     @classmethod
-    def plain(cls, sequence: str) -> Graph:
-        """The graph of a sequence: one vertex per character, in a line."""
+    def plain(cls, sequence: str, alphabet: str) -> Graph:
+        """The graph of a sequence: one vertex per character, in a line.
+
+        For a protein, the alphabet is AMINO_ACIDS.
+        """
         sequence = sequence.upper()
 
-        if unknown := set(sequence) - set(BASES):
+        if unknown := set(sequence) - set(alphabet):
             raise ValueError(f"unknown characters: {', '.join(sorted(unknown))}")
 
         # noinspection bad-argument-type
