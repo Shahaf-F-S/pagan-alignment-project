@@ -41,66 +41,78 @@ class Engine:
     alignment: Alignment = field(default_factory=Alignment)
     score: float = 0.0
 
-    def _try_move(self, cell: Cell, previous: Cell, added: float):
-        (table, i, j), (source, k, l) = cell, previous
-        candidate = self.tables[source][k][l] + added
+    def _update_greater(self, cell: Cell, previous: Cell, added: float) -> bool:
+        tables = self.tables
 
-        if candidate > self.tables[table][i][j] + TOLERANCE:
-            self.tables[table][i][j] = candidate
+        (table, i, j), (source, k, l) = cell, previous
+        candidate = tables[source][k][l] + added
+
+        if candidate > tables[table][i][j] + TOLERANCE:
+            tables[table][i][j] = candidate
             self.pointers[cell] = previous
 
+            return True
+
+        else:
+            return False
+
     def search(self) -> float:
-        """FillTables: the score of the best alignment, and the backpointers."""
 
-        self.pointers.clear()
-        self.tables.clear()
+        tables = self.tables
+        pointers = self.pointers
+        scores = self.scores
+        x, y = self.x, self.y
 
-        n, m = self.x.n, self.y.n
+        pointers.clear()
+        tables.clear()
+
+        n, m = x.n, y.n
         end = (n + 1, m + 1)
-        x_sources, y_sources = self.x.sources(), self.y.sources()
+        x_sources, y_sources = x.sources(), y.sources()
 
-        self.tables.update(
+        tables.update(
             {
                 table: [[-math.inf] * (m + 2) for _ in range(n + 2)]
                 for table in TABLES
             }
         )
-        self.tables[M][0][0] = 0.0
+        tables[M][0][0] = 0.0
 
         source: TableID
 
         for i in range(n + 2):
             for j in range(m + 2):
                 if (1 <= i <= n and 1 <= j <= m) or (i, j) == end:  # match
-                    c = 0.0 if (i, j) == end else self.scores.substitution(self.x.states[i], self.y.states[j])
+                    c = 0.0 if (i, j) == end else scores.substitution(x.states[i], y.states[j])
 
                     for k, l, source in product(x_sources[i], y_sources[j], TABLES):
-                        added = self.x.weights[k, i] + self.y.weights[l, j] + c
+                        added = x.weights[k, i] + y.weights[l, j] + c
 
-                        self._try_move((M, i, j), (source, k, l), added)
+                        self._update_greater((M, i, j), (source, k, l), added)
 
                 if 1 <= i <= n and j <= m:  # x_i against a gap
                     for k, source in product(x_sources[i], TABLES):
-                        gap = self.scores.gap_extend if source == GX else self.scores.gap_open
+                        gap = scores.gap_extend if source == GX else scores.gap_open
 
-                        self._try_move((GX, i, j), (source, k, j), self.x.weights[k, i] - gap)
+                        self._update_greater((GX, i, j), (source, k, j), x.weights[k, i] - gap)
 
                 if 1 <= j <= m and i <= n:  # y_j against a gap
                     for l, source in product(y_sources[j], TABLES):
-                        gap = self.scores.gap_extend if source == GY else self.scores.gap_open
+                        gap = scores.gap_extend if source == GY else scores.gap_open
 
-                        self._try_move((GY, i, j), (source, i, l), self.y.weights[l, j] - gap)
+                        self._update_greater((GY, i, j), (source, i, l), y.weights[l, j] - gap)
 
-        self.score = self.tables[M][n + 1][m + 1]
+        self.score = score = tables[M][n + 1][m + 1]
 
-        return self.score
+        return score
 
     def align(self) -> Alignment:
         """Traceback: the columns, the used edges and the jumped-over vertices."""
 
-        self.alignment = Alignment()  # a new one, so that earlier results stay as they are
+        self.alignment = Alignment()
 
-        columns = self.alignment.columns  # collected from the end, and reversed at the end
+        alignment = self.alignment
+        columns = alignment.columns  # collected from the end, and reversed at the end
         cell: Cell = (M, self.x.n + 1, self.y.n + 1)
 
         while cell != (M, 0, 0):
@@ -109,32 +121,35 @@ class Engine:
             source, k, l = cell
 
             if table != GY:
-                self.alignment.used_x.add((k, i))
+                alignment.used_x.add((k, i))
 
             if table != GX:
-                self.alignment.used_y.add((l, j))
+                alignment.used_y.add((l, j))
 
             for a in range(i - 1, k, -1):
                 columns.append((a, None))
-                self.alignment.jumped_x.add(a)
+                alignment.jumped_x.add(a)
 
             for b in range(j - 1, l, -1):
                 columns.append((None, b))
-                self.alignment.jumped_y.add(b)
+                alignment.jumped_y.add(b)
 
             if cell != (M, 0, 0):
                 columns.append((None if source == GY else k, None if source == GX else l))
 
         columns.reverse()
 
-        return self.alignment
+        return alignment
 
     def graph(self) -> Graph:
         """BuildParent: the graph Z, with one vertex per column."""
-        columns = self.alignment.columns
+
+        alignment = self.alignment
+        columns = alignment.columns
+        x, y = self.x, self.y
 
         end = len(columns) + 1
-        x_column, y_column = {0: 0, self.x.n + 1: end}, {0: 0, self.y.n + 1: end}  # phi_X and phi_Y
+        x_column, y_column = {0: 0, x.n + 1: end}, {0: 0, y.n + 1: end}  # phi_X and phi_Y
 
         z = self.z = Graph()
         z.states.append(frozenset())
@@ -150,15 +165,15 @@ class Engine:
             if b is not None:
                 y_column[b] = t
 
-            x_states = self.x.states[a] if a is not None else frozenset()
-            y_states = self.y.states[b] if b is not None else frozenset()
+            x_states = x.states[a] if a is not None else frozenset()
+            y_states = y.states[b] if b is not None else frozenset()
             z.states.append(x_states & y_states or x_states | y_states)
 
-            if a in self.alignment.jumped_x:
-                z.ages.append(self.x.ages[a] + 1)
+            if a in alignment.jumped_x:
+                z.ages.append(x.ages[a] + 1)
 
-            elif b in self.alignment.jumped_y:
-                z.ages.append(self.y.ages[b] + 1)
+            elif b in alignment.jumped_y:
+                z.ages.append(y.ages[b] + 1)
 
             else:
                 z.ages.append(0)
@@ -167,8 +182,8 @@ class Engine:
         z.ages.append(0)
 
         for child, column, used in (  # the children's edges
-            (self.x, x_column, self.alignment.used_x),
-            (self.y, y_column, self.alignment.used_y),
+            (x, x_column, alignment.used_x),
+            (y, y_column, alignment.used_y),
         ):
             for (k, i), weight in child.weights.items():
                 u, v = column[k], column[i]

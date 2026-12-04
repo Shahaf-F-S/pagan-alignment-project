@@ -8,9 +8,11 @@ from pagan.alignment import complete
 def main() -> None:
     """Fig. 1 of the paper: the tree ((A, B), C), with both scorings."""
     sequences = {"A": "ACGGTG", "B": "ACCG", "C": "GCTG"}
+
+    branch = 0.1  # every branch of the tree
+
     a, b, c = map(Graph.plain, sequences.values())
     freq = frequencies(sequences.values())
-    branch = 0.1  # every branch of the tree
 
     for name, scores in (
         ("Fixed scores", fixed_scores()),

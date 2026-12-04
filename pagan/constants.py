@@ -1,16 +1,22 @@
 # constants.py
 
-from pagan.types import TableID, GY, GX, M
-
+from typing import Literal, Final
 
 __all__ = [
     'TABLES',
     'TOLERANCE',
     'M',
     'GX',
-    'GY'
+    'GY',
+    'TableID'
 ]
 
+
+M: Final = "M"
+GX: Final = "GX"
+GY: Final = "GY"
+
+type TableID = Literal[M, GX, GY]
 
 TABLES: tuple[TableID, ...] = (M, GX, GY)  # in tie-breaking order
 

@@ -46,7 +46,7 @@ class Graph:
         states = [frozenset(), *map(frozenset, sequence), frozenset()]
 
         return cls(
-            states,
-            [0] * len(states),
-            {edge: 0.0 for edge in pairwise(range(len(states)))}
+            states=states,
+            ages=[0] * len(states),
+            weights={edge: 0.0 for edge in pairwise(range(len(states)))}
         )

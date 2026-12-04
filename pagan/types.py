@@ -1,6 +1,6 @@
 # types.py
 
-from typing import Final, Literal
+from pagan.constants import TableID
 
 
 __all__ = [
@@ -10,21 +10,13 @@ __all__ = [
     'Column',
     'States',
     'Tables',
-    'Table',
-    'M',
-    'GX',
-    'GY'
+    'Table'
 ]
 
-M: Final = "M"
-GX: Final = "GX"
-GY: Final = "GY"
 
-type TableID = Literal["M", "GX", "GY"]
 type Table = list[list[float]]
 type Tables = dict[TableID, Table]
 type Edge = tuple[int, int]
 type Cell = tuple[TableID, int, int]
 type Column = tuple[int | None, int | None]  # a vertex of X and of Y; None is a gap
 type States = frozenset[str]
-
