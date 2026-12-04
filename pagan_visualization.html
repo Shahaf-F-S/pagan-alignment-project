@@ -346,8 +346,9 @@ pre.fasta { margin: 0; font: 500 .82rem/1.5 var(--font-mono); background: var(--
 'use strict';
 
 /* =========================================================================
-   Algorithm: a line-for-line port of example.py (same move order, same
-   tie-breaking, same edge order), so both produce identical alignments.
+   Algorithm: a port of the pagan package with its fixed scores (same move
+   order, same tie-breaking, same edge order), so both produce identical
+   alignments.
    ========================================================================= */
 const STATES = ['M', 'X', 'Y'];               // M: x_i ~ y_j, X: x_i vs gap, Y: gap vs y_j
 const GLYPH = { M: '↘', X: '↓', Y: '→' };
@@ -360,8 +361,10 @@ const normStates = (chars) => [...new Set(chars)].sort().join('');
 const iupac = (states) => (states.length === 1 ? states : (IUPAC[states] || 'N'));
 
 class SeqGraph {
-  constructor(states, rows = [], support = null) {
+  /** ages: for every vertex, how many alignments in a row have jumped over it. */
+  constructor(states, rows = [], support = null, ages = null) {
     this.states = ['', ...states.map(normStates), ''];
+    this.ages = [0, ...(ages || states.map(() => 0)), 0];
     this.rows = rows.map((r) => ({ name: r.name, row: r.row }));
     this.support = support || states.map(() => 'both');
     this.incoming = Array.from({ length: this.states.length }, () => []);
@@ -435,7 +438,8 @@ function fillTables(x, y, P) {
   for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) for (const state of STATES) {
     for (const mv of movesInto(x, y, state, i, j, P)) {
       const candidate = T[mv.prev.state][mv.prev.i][mv.prev.j] + mv.added;
-      if (candidate > T[state][i][j]) { T[state][i][j] = candidate; back[state][i][j] = mv.prev; }
+      // equally good moves can differ by a rounding error (TOLERANCE in the package)
+      if (candidate > T[state][i][j] + 1e-9) { T[state][i][j] = candidate; back[state][i][j] = mv.prev; }
     }
   }
   return { T, back, R, C };
@@ -449,8 +453,9 @@ function traceback(x, y, back) {
     const prev = back[cell.state][cell.i][cell.j];
     const usesX = cell.state !== 'Y', usesY = cell.state !== 'X';
     if (!(cell.i === x.end && cell.j === y.end)) rev.push({ x: usesX ? cell.i : null, y: usesY ? cell.j : null, passed: false });
-    if (usesY) for (let v = cell.j - 1; v > prev.j; v--) rev.push({ x: null, y: v, passed: true });
+    // in path order, the jumped-over vertices of y come before those of x
     if (usesX) for (let v = cell.i - 1; v > prev.i; v--) rev.push({ x: v, y: null, passed: true });
+    if (usesY) for (let v = cell.j - 1; v > prev.j; v--) rev.push({ x: null, y: v, passed: true });
     cell = prev;
   }
   cells.push(cell);
@@ -463,7 +468,7 @@ function traceback(x, y, back) {
  * columns for display.
  */
 function buildAncestor(x, y, columns, P) {
-  const states = [], support = [];
+  const states = [], support = [], ages = [];
   const rows = [...x.rows, ...y.rows].map((r) => ({ name: r.name, chars: [] }));
   for (const col of columns) {
     if (col.x !== null && col.y !== null) {
@@ -476,34 +481,29 @@ function buildAncestor(x, y, columns, P) {
       states.push(child.states[v]);
       support.push(col.passed ? 'passed' : 'one');
     }
+    ages.push(col.passed ? (col.x !== null ? x.ages[col.x] : y.ages[col.y]) + 1 : 0);
     let k = 0;
     for (const r of x.rows) rows[k++].chars.push(col.x !== null ? r.row[col.x - 1] : '-');
     for (const r of y.rows) rows[k++].chars.push(col.y !== null ? r.row[col.y - 1] : '-');
   }
-  const parent = new SeqGraph(states, rows.map((r) => ({ name: r.name, row: r.chars.join('') })), support);
-  // An edge both children give is added once. A used copy wins outright; otherwise the larger weight is kept.
-  const copies = new Map();
+  const parent = new SeqGraph(states, rows.map((r) => ({ name: r.name, row: r.chars.join('') })), support, ages);
+  // An edge both children give is kept once, as the copy from x.
   for (const [child, side] of [[x, 'x'], [y, 'y']]) {
-    for (const c of carryOver(child, side, columns, P)) {
-      const key = `${c.source}>${c.target}`;
-      if (!copies.has(key)) copies.set(key, { source: c.source, target: c.target, found: [] });
-      copies.get(key).found.push(c);
+    for (const e of carryOver(child, side, columns, parent, P)) {
+      if (!parent.hasEdge(e.source, e.target)) parent.addEdge(e.source, e.target, e.weight, e.unused);
     }
   }
-  for (const { source, target, found } of copies.values()) {
-    if (found.some((c) => c.use === 'used')) parent.addEdge(source, target);
-    else parent.addEdge(source, target, Math.max(...found.map((c) => c.weight)), found.some((c) => c.use === 'unused'));
+  // Neighbouring columns that hold only x and only y are joined.
+  for (let t = 2; t <= columns.length; t++) {
+    const left = columns[t - 2], right = columns[t - 1];
+    if ((left.y === null && right.x === null) || (left.x === null && right.y === null)) parent.addEdge(t - 1, t);
   }
   return parent;
 }
 
-/**
- * Every edge of one child, moved to the columns of its ends, with the weight it takes in the parent.
- * use: 'used' (on the path: weight restarts at 0), 'unused' (off the path but with an end on it:
- * penalised, '*') or 'inside' (inside a jumped-over fragment: weight unchanged).
- */
-function carryOver(child, side, columns, P) {
-  const toParent = new Map([[0, 0], [child.end, columns.length + 1]]);
+/** Every edge of one child, moved to the columns of its ends, with the weight it takes in the parent (Section 7.3). */
+function carryOver(child, side, columns, parent, P) {
+  const toParent = new Map([[0, 0], [child.end, parent.end]]);
   const visited = [0];
   columns.forEach((col, k) => {
     const v = col[side];
@@ -514,13 +514,13 @@ function carryOver(child, side, columns, P) {
   });
   visited.push(child.end);
   const used = new Set(visited.slice(1).map((v, k) => `${visited[k]}>${v}`));
-  const onPath = new Set(visited);
   if (![...used].every((key) => { const [s, t] = key.split('>').map(Number); return child.hasEdge(s, t); })) throw new Error('the path left the graph');
   return child.edges().map((e) => {
     const source = toParent.get(e.source), target = toParent.get(e.target);
-    if (used.has(`${e.source}>${e.target}`)) return { source, target, weight: 0, use: 'used' };
-    if (onPath.has(e.source) || onPath.has(e.target)) return { source, target, weight: e.weight + P.unusedWeight, use: 'unused' };
-    return { source, target, weight: e.weight, use: 'inside' };
+    const age = parent.ages[source];
+    // on the path, or inside a fragment that was jumped over as a whole
+    const free = age === parent.ages[target] && (age > 0 || used.has(`${e.source}>${e.target}`));
+    return free ? { source, target, weight: 0, unused: false } : { source, target, weight: e.weight + P.unusedWeight, unused: true };
   });
 }
 
@@ -950,7 +950,7 @@ function cellInspector(m, cell) {
     if (hidden) block.append(h('p', { class: 'insp-note' }, `${hidden} more move${hidden > 1 ? 's' : ''} start${hidden > 1 ? '' : 's'} from unreachable cells (−∞).`));
     out.push(block);
   }
-  out.push(h('p', { class: 'insp-note' }, 'Ties keep the first move found, in the order shown, exactly as in example.py.'));
+  out.push(h('p', { class: 'insp-note' }, 'Ties keep the first move found, in the order shown, exactly as in the pagan package.'));
   return out;
 }
 
@@ -1129,7 +1129,7 @@ function renderIntro(st, narrative, body) {
           h('span', {}, 'q', h('sub', {}, 'z'), ' P(chr(x', h('sub', {}, 'i'), '), chr(y', h('sub', {}, 'j'), '); t)'),
           h('span', {}, 'q(chr(x', h('sub', {}, 'i'), ')) q(chr(y', h('sub', {}, 'j'), '))'))),
       h('p', { class: 'small' }, 'P is the substitution probability over evolutionary distance t, q a character frequency, and q', h('sub', {}, 'z'),
-        ' the mean frequency of the two characters. This explorer, like example.py, swaps in a toy score so every number fits in a cell.')),
+        ' the mean frequency of the two characters. This explorer uses the fixed scores of the pagan package instead, so every number fits in a cell.')),
     h('figure', { class: 'fig' },
       h('figcaption', { class: 'fig-title' }, 'Scores used here (edit in the left rail)'),
       h('dl', { class: 'kv' },
@@ -1296,19 +1296,26 @@ function renderAncestor(st, narrative, body) {
   const ambig = m.columns.map((c, k) => ({ c, k })).filter(({ c, k }) => par.support[k] === 'both' && par.states[k + 1].length > 1);
   const oneRuns = runs(par.support, ['one']), passedRuns = runs(par.support, ['passed']);
   const unused = par.edges().filter((e) => e.unused).length;
+  const joined = m.columns.slice(1).flatMap((c, k) => {
+    const b = m.columns[k];
+    return (b.y === null && c.x === null) || (b.x === null && c.y === null) ? [`${k + 1}→${k + 2}`] : [];
+  });
   const count = (n, one, many) => `${n === 1 ? 'One' : n} ${n === 1 ? one : many}`;
   narrative.append(
     para(`Each column of the alignment becomes one vertex of ${m.name}. The ${nBoth} matched column${nBoth === 1 ? '' : 's'} take the Fitch parsimony state: the intersection of the two state sets, or their union when they share nothing` +
       (ambig.length ? ` (here ${ambig.map(({ k }) => `column ${k + 1} → ${par.label(k + 1)}`).join(', ')}).` : '.')),
-    para(`${m.name} takes over every edge of ${m.xName} and ${m.yName}, moved to the columns of its ends; an edge both children have is kept once. `,
+    para(`${m.name} takes over every edge of ${m.xName} and ${m.yName}, moved to the columns of its ends; an edge both children have is kept once, as ${m.xName} has it. `,
       oneRuns.length
         ? `${count(oneRuns.length, 'stretch', 'stretches')} of characters seen in only one child can therefore be passed through or jumped over, along the other child's edge: insertion or deletion is still open, so the graph keeps both hypotheses.`
-        : 'No column has a character from one child only, so no new uncertainty is recorded.'),
+        : 'No column has a character from one child only, so no new uncertainty is recorded.',
+      joined.length
+        ? ` Where a column with only a character of ${m.xName} sits next to one with only a character of ${m.yName}, a new edge joins them, so a later path can take both (here ${joined.join(', ')}).`
+        : null),
     para('An edge\'s weight records how long ago it was last used: every edge on the alignment path goes back to 0. ',
       unused
-        ? `${count(unused, 'edge', 'edges')} the path left unused while touching it ${unused === 1 ? 'gets' : 'get'} ${fmtSigned(ui.params.unusedWeight)} and ${unused === 1 ? 'is' : 'are'} marked *` +
-          (passedRuns.length ? `, including the edges joining the passed-over fragment${passedRuns.length > 1 ? 's' : ''} to the path. Edges inside a passed-over fragment keep their weight, so the penalty does not grow with its length.` : '.')
-        : 'No edge touching the path went unused, so nothing is penalised.'));
+        ? `${count(unused, 'edge', 'edges')} the path left unused ${unused === 1 ? 'gets' : 'get'} ${fmtSigned(ui.params.unusedWeight)} and ${unused === 1 ? 'is' : 'are'} marked *` +
+          (passedRuns.length ? `, including the edges joining the passed-over fragment${passedRuns.length > 1 ? 's' : ''} to the path. Edges inside a passed-over fragment cost nothing, so the penalty does not grow with its length.` : '.')
+        : 'No edge went unused, so nothing is penalised.'));
   const lay = layoutFor(m);
   const figBox = h('div', { class: 'scroll-x' });
   const inspector = h('div', { class: 'inspector', 'aria-live': 'polite' });

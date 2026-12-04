@@ -1,0 +1,52 @@
+# graph.py
+
+from dataclasses import dataclass, field
+
+from itertools import pairwise
+
+from pagan.types import States, Edge
+from pagan.score import BASES
+
+
+__all__ = [
+    'Graph'
+]
+
+
+@dataclass
+class Graph:
+    """A sequence graph (Section 2). Vertex 0 is the start, n + 1 the end."""
+
+    states: list[States] = field(default_factory=list)  # sigma; empty for the start and end
+    ages: list[int] = field(default_factory=list)
+    weights: dict[Edge, float] = field(default_factory=dict)  # E and w
+
+    @property
+    def n(self) -> int:
+        return len(self.states) - 2
+
+    def sources(self) -> list[list[int]]:
+        """For every vertex, the start vertices of its incoming edges, largest first."""
+        sources: list[list[int]] = [[] for _ in self.states]
+
+        for k, i in sorted(self.weights, reverse=True):
+            sources[i].append(k)
+
+        return sources
+
+    @classmethod
+    def plain(cls, sequence: str) -> Graph:
+        """The graph of a sequence: one vertex per character, in a line."""
+        sequence = sequence.upper()
+
+        if unknown := set(sequence) - set(BASES):
+            raise ValueError(f"unknown characters: {', '.join(sorted(unknown))}")
+
+        # noinspection bad-argument-type
+        states = [frozenset(), *map(frozenset, sequence), frozenset()]
+
+        return cls(
+            states,
+            [0] * len(states),
+            {edge: 0.0 for edge in pairwise(range(len(states)))}
+        )
