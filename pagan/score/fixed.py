@@ -38,11 +38,15 @@ def fixed_protein_scores(
     gap_open: float = 3.0,
     gap_extend: float = 1.0,
     unused: float = -2.0,
+    max_states: int | None = None,
 ) -> Scores:
-    """Fixed scores for proteins, where every mismatch counts the same."""
+    """Fixed scores for proteins, where every mismatch counts the same.
+
+    ``max_states=2`` limits the amino acids of a parent as PAGAN does.
+    """
     if not match >= mismatch:
         raise ValueError("expected match >= mismatch")
 
     pairs = {(a, b): match if a == b else mismatch for a, b in product(AMINO_ACIDS, repeat=2)}
 
-    return Scores(pairs, gap_open, gap_extend, unused, RATES)
+    return Scores(pairs, gap_open, gap_extend, unused, RATES, max_states)

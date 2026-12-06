@@ -8,8 +8,18 @@ from pagan.types import States, Edge
 
 
 __all__ = [
-    'Graph'
+    'Graph',
+    'Usage'
 ]
+
+
+@dataclass(frozen=True, slots=True)
+class Usage:
+    """The history of an edge, for the rules of pagan.alignment.pruning."""
+
+    unused: int = 0  # alignments in a row that left the edge unused
+    length: float = 0.0  # the branch length of those alignments
+    skipped: int = 0  # alignments that jumped over a fragment the edge leads into or out of
 
 
 @dataclass
@@ -19,6 +29,7 @@ class Graph:
     states: list[States] = field(default_factory=list)  # sigma; empty for the start and end
     ages: list[int] = field(default_factory=list)
     weights: dict[Edge, float] = field(default_factory=dict)  # E and w
+    usage: dict[Edge, Usage] = field(default_factory=dict)
 
     @property
     def n(self) -> int:

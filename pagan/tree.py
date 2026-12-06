@@ -5,7 +5,8 @@ from dataclasses import dataclass, field
 
 
 __all__ = [
-    'Tree'
+    'Tree',
+    'Branches'
 ]
 
 
@@ -58,3 +59,25 @@ class Tree:
             raise ValueError("the parentheses of the tree do not match")
 
         return node
+
+
+@dataclass(frozen=True)
+class Branches:
+    """PAGAN's changes to the branch lengths of a guide tree, with its defaults.
+
+    A branch of length zero, or with no length, gets the length ``empty``, and a
+    branch longer than ``longest`` is shortened to it. Leave either out with None.
+    """
+
+    empty: float | None = 0.001
+    longest: float | None = 0.1
+
+    def length(self, branch: float | None) -> float | None:
+        """The length that the alignment uses for a branch of the tree."""
+        if self.empty is not None and (branch is None or branch <= 0):
+            branch = self.empty
+
+        if self.longest is not None and branch is not None:
+            branch = min(branch, self.longest)
+
+        return branch

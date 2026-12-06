@@ -7,9 +7,10 @@ from itertools import product, pairwise
 
 from pagan.constants import TOLERANCE, TABLES, M, GX, GY
 from pagan.types import Cell, TableID, Table
-from pagan.graph import Graph
+from pagan.graph import Graph, Usage
 from pagan.score import Scores
 from pagan.alignment.alignment import Alignment
+from pagan.alignment.pruning import Pruning
 
 
 __all__ = [
@@ -35,6 +36,8 @@ class Engine:
     scores: Scores
     x: Graph
     y: Graph
+    pruning: Pruning | None = None  # PAGAN's rules for forgetting old edges and fragments
+    branches: tuple[float, float] = (0.0, 0.0)  # of x and y to their parent, for the pruning
     z: Graph = field(default_factory=Graph)
     tables: dict[TableID, Table] = field(default_factory=dict)
     pointers: dict[Cell, Cell] = field(default_factory=dict)
@@ -181,15 +184,27 @@ class Engine:
         z.states.append(frozenset())
         z.ages.append(0)
 
-        for child, column, used in (  # the children's edges
-            (x, x_column, alignment.used_x),
-            (y, y_column, alignment.used_y),
+        for child, column, used, branch in (  # the children's edges
+            (x, x_column, alignment.used_x, self.branches[0]),
+            (y, y_column, alignment.used_y, self.branches[1]),
         ):
             for (k, i), weight in child.weights.items():
                 u, v = column[k], column[i]
 
                 if (u, v) in z.weights:
                     continue
+
+                if (k, i) in used:
+                    usage = Usage()
+
+                else:
+                    old = child.usage.get((k, i), Usage())
+                    usage = Usage(old.unused + 1, old.length + branch, old.skipped)
+
+                if self.pruning is not None and not self.pruning.keeps(usage):
+                    continue
+
+                z.usage[u, v] = usage
 
                 if z.ages[u] == z.ages[v] and (z.ages[u] > 0 or (k, i) in used):
                     z.weights[u, v] = 0.0
@@ -200,6 +215,9 @@ class Engine:
         for t, ((a, b), (c, d)) in enumerate(pairwise(columns), 2):  # new edges
             if (b is None and c is None) or (a is None and d is None):
                 z.weights[t - 1, t] = 0.0
+
+        if self.pruning is not None:
+            self.pruning.cut_fragments(z, alignment)
 
         return z
 
@@ -214,5 +232,11 @@ class Engine:
         )
 
 
-def complete(x: Graph, y: Graph, scores: Scores) -> Results:
-    return Engine(scores=scores, x=x, y=y).complete()
+def complete(
+    x: Graph,
+    y: Graph,
+    scores: Scores,
+    pruning: Pruning | None = None,
+    branches: tuple[float, float] = (0.0, 0.0)
+) -> Results:
+    return Engine(scores=scores, x=x, y=y, pruning=pruning, branches=branches).complete()

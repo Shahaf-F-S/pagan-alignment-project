@@ -42,9 +42,13 @@ def evolutionary_protein_scores(
     indel_rate: float = 0.05,
     gap_extension: float = 0.7,
     unused: float = math.log(0.2),
+    max_states: int | None = None,
 ) -> Scores:
     """The scores of the paper for proteins, with the WAG model and its own
-    amino-acid frequencies. The defaults are PAGAN 0.33's."""
+    amino-acid frequencies. The defaults are PAGAN 0.33's.
+
+    ``max_states=2`` limits the amino acids of a parent as PAGAN does.
+    """
     if distance <= 0:
         raise ValueError("the distance must be positive")
 
@@ -53,6 +57,7 @@ def evolutionary_protein_scores(
         *gap_penalties(distance, indel_rate, gap_extension),
         unused=unused,
         rates=RATES,
+        max_states=max_states,
     )
 
 
