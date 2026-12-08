@@ -1,5 +1,6 @@
 # alignment.py
 
+from collections import deque
 from dataclasses import dataclass, field
 
 from pagan.types import Column, Edge
@@ -13,7 +14,7 @@ __all__ = [
 @dataclass
 class Alignment:
 
-    columns: list[Column] = field(default_factory=list)
+    columns: deque[Column] = field(default_factory=deque)
     used_x: set[Edge] = field(default_factory=set)
     used_y: set[Edge] = field(default_factory=set)
     jumped_x: set[int] = field(default_factory=set)

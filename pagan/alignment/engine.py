@@ -1,7 +1,8 @@
 # engine.py
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from typing import Iterable
 
 from itertools import product, pairwise
 
@@ -14,60 +15,125 @@ from pagan.alignment.pruning import Pruning
 
 
 __all__ = [
-    'Engine',
+    'RunPAGAN',
     'complete',
-    'Results'
+    'PAGAN',
+    'SearchState',
+    'AlignmentState',
+    'RunPGANResults'
 ]
 
 
 @dataclass(frozen=True, slots=True)
-class Results:
+class PAGAN:
 
     source: tuple[Graph, Graph]
     scores: Scores
     parent: Graph
     alignment: Alignment
-    score: float
+    tables: dict[TableID, Table]
+    pointers: dict[Cell, Cell]
+    pruning: Pruning | None = None
+    branches: tuple[float, float] = (0.0, 0.0)
+
+    @property
+    def score(self) -> float:
+        return self.tables[M][self.source[0].n + 1][self.source[1].n + 1]
+
+    @property
+    def search_data(self) -> dict[str, ...]:
+        return dict(
+            source=self.source, scores=self.scores,
+            tables=self.tables, pointers=self.pointers,
+        )
+
+    @property
+    def align_data(self) -> dict[str, ...]:
+        return dict(
+            source=self.source, pointers=self.pointers,
+            alignment=self.alignment
+        )
+
+    @property
+    def parent_data(self) -> dict[str, ...]:
+        return dict(
+            source=self.source, out=self.parent,
+            scores=self.scores, alignment=self.alignment,
+            pruning=self.pruning, branches=self.branches
+        )
+
+
+@dataclass(slots=True, frozen=True)
+class SearchState:
+
+    source: tuple[Graph, Graph]
+    scores: Scores
+    tables: dict[TableID, Table]
+    pointers: dict[Cell, Cell]
+    current: tuple[int, int]
+
+    @property
+    def is_done(self) -> bool:
+        return self.current == (self.source[0].n + 1, self.source[1].n + 1)
+
+    @property
+    def score(self) -> float:
+        if not self.is_done:
+            raise ValueError('`score` cannot be defined before the computation is done.')
+
+        return self.tables[M][self.source[0].n + 1][self.source[1].n + 1]
 
 
 @dataclass
-class Engine:
+class AlignmentState:
 
-    scores: Scores
-    x: Graph
-    y: Graph
-    pruning: Pruning | None = None  # PAGAN's rules for forgetting old edges and fragments
-    branches: tuple[float, float] = (0.0, 0.0)  # of x and y to their parent, for the pruning
-    z: Graph = field(default_factory=Graph)
-    tables: dict[TableID, Table] = field(default_factory=dict)
-    pointers: dict[Cell, Cell] = field(default_factory=dict)
-    alignment: Alignment = field(default_factory=Alignment)
-    score: float = 0.0
+    source: tuple[Graph, Graph]
+    alignment: Alignment
+    pointers: dict[Cell, Cell]
+    current: tuple[int, int]
 
-    def _update_greater(self, cell: Cell, previous: Cell, added: float) -> bool:
-        tables = self.tables
+    @property
+    def is_done(self) -> bool:
+        return self.current == (0, 0)
 
-        (table, i, j), (source, k, l) = cell, previous
+
+@dataclass
+class RunPAGAN:
+
+    @staticmethod
+    def _update_greater(
+        tables: dict[TableID, Table],
+        pointers: dict[Cell, Cell],
+        current: Cell,
+        previous: Cell,
+        added: float
+    ) -> bool:
+        (table, i, j), (source, k, l) = current, previous
         candidate = tables[source][k][l] + added
 
         if candidate > tables[table][i][j] + TOLERANCE:
             tables[table][i][j] = candidate
-            self.pointers[cell] = previous
+            pointers[current] = previous
 
             return True
 
         else:
             return False
 
-    def search(self) -> float:
+    @classmethod
+    def search(
+        cls,
+        source: tuple[Graph, Graph], *,
+        scores: Scores,
+        tables: dict[TableID, Table] | None = None,
+        pointers: dict[Cell, Cell] | None = None,
+        row: int = 0,
+        column: int = 0
+    ) -> Iterable[SearchState]:
 
-        tables = self.tables
-        pointers = self.pointers
-        scores = self.scores
-        x, y = self.x, self.y
-
-        pointers.clear()
-        tables.clear()
+        tables = {} if tables is None else tables
+        pointers = {} if pointers is None else pointers
+        x, y = source
 
         n, m = x.n, y.n
         end = (n + 1, m + 1)
@@ -79,48 +145,76 @@ class Engine:
                 for table in TABLES
             }
         )
-        tables[M][0][0] = 0.0
+
+        if (row, column) == (0, 0):
+            tables[M][0][0] = 0.0
 
         source: TableID
 
-        for i in range(n + 2):
-            for j in range(m + 2):
+        for i in range(row, n + 2):
+            for j in range(column, m + 2):
                 if (1 <= i <= n and 1 <= j <= m) or (i, j) == end:  # match
                     c = 0.0 if (i, j) == end else scores.substitution(x.states[i], y.states[j])
 
                     for k, l, source in product(x_sources[i], y_sources[j], TABLES):
                         added = x.weights[k, i] + y.weights[l, j] + c
 
-                        self._update_greater((M, i, j), (source, k, l), added)
+                        cls._update_greater(
+                            tables, pointers,
+                            (M, i, j), (source, k, l),
+                            added
+                        )
 
                 if 1 <= i <= n and j <= m:  # x_i against a gap
                     for k, source in product(x_sources[i], TABLES):
                         gap = scores.gap_extend if source == GX else scores.gap_open
 
-                        self._update_greater((GX, i, j), (source, k, j), x.weights[k, i] - gap)
+                        cls._update_greater(
+                            tables, pointers,
+                            (GX, i, j), (source, k, j),
+                            x.weights[k, i] - gap
+                        )
 
                 if 1 <= j <= m and i <= n:  # y_j against a gap
                     for l, source in product(y_sources[j], TABLES):
                         gap = scores.gap_extend if source == GY else scores.gap_open
 
-                        self._update_greater((GY, i, j), (source, i, l), y.weights[l, j] - gap)
+                        cls._update_greater(
+                            tables, pointers,
+                            (GY, i, j), (source, i, l),
+                            y.weights[l, j] - gap
+                        )
 
-        self.score = score = tables[M][n + 1][m + 1]
+                yield SearchState(
+                    source=(x, y), scores=scores,
+                    tables=tables, pointers=pointers,
+                    current=(i, j)
+                )
 
-        return score
+        yield SearchState(
+            source=(x, y), scores=scores,
+            tables=tables, pointers=pointers,
+            current=(n + 1, m + 1)
+        )
 
-    def align(self) -> Alignment:
+    @staticmethod
+    def align(
+        source: tuple[Graph, Graph], *,
+        pointers: dict[Cell, Cell],
+        alignment: Alignment | None = None,
+        current: Cell | None = None
+    ) -> Iterable[AlignmentState]:
         """Traceback: the columns, the used edges and the jumped-over vertices."""
 
-        self.alignment = Alignment()
+        alignment = alignment or Alignment()
+        columns = alignment.columns  # collected from the end in reverse.
 
-        alignment = self.alignment
-        columns = alignment.columns  # collected from the end, and reversed at the end
-        cell: Cell = (M, self.x.n + 1, self.y.n + 1)
+        x, y = source
+        cell: Cell = current or (M, x.n + 1, y.n + 1)
 
         while cell != (M, 0, 0):
             table, i, j = cell
-            cell = self.pointers[cell]
+            cell = pointers[cell]
             source, k, l = cell
 
             if table != GY:
@@ -130,31 +224,45 @@ class Engine:
                 alignment.used_y.add((l, j))
 
             for a in range(i - 1, k, -1):
-                columns.append((a, None))
+                columns.appendleft((a, None))
                 alignment.jumped_x.add(a)
 
             for b in range(j - 1, l, -1):
-                columns.append((None, b))
+                columns.appendleft((None, b))
                 alignment.jumped_y.add(b)
 
             if cell != (M, 0, 0):
-                columns.append((None if source == GY else k, None if source == GX else l))
+                columns.appendleft(
+                    (None if source == GY else k, None if source == GX else l)
+                )
 
-        columns.reverse()
+            yield AlignmentState(
+                source=(x, y), pointers=pointers,
+                alignment=alignment, current=(cell[1], cell[2])
+            )
 
-        return alignment
-
-    def graph(self) -> Graph:
+    @staticmethod
+    def parent(
+        source: tuple[Graph, Graph], *,
+        out: Graph | None = None,
+        scores: Scores,
+        alignment: Alignment,
+        pruning: Pruning | None = None,  # PAGAN's rules for forgetting old edges and fragments
+        branches: tuple[float, float] = (0.0, 0.0)  # of x and y to their parent, for the pruning
+    ) -> Graph:
         """BuildParent: the graph Z, with one vertex per column."""
 
-        alignment = self.alignment
         columns = alignment.columns
-        x, y = self.x, self.y
+        x, y = source
 
         end = len(columns) + 1
         x_column, y_column = {0: 0, x.n + 1: end}, {0: 0, y.n + 1: end}  # phi_X and phi_Y
 
-        z = self.z = Graph()
+        z = out or Graph()
+
+        if z.n > -2:
+            raise ValueError('`out` must be an empty graph.')
+
         z.states.append(frozenset())
         z.ages.append(0)
 
@@ -170,7 +278,7 @@ class Engine:
 
             x_states = x.states[a] if a is not None else frozenset()
             y_states = y.states[b] if b is not None else frozenset()
-            z.states.append(self.scores.parent_states(x_states, y_states))
+            z.states.append(scores.parent_states(x_states, y_states))
 
             if a in alignment.jumped_x:
                 z.ages.append(x.ages[a] + 1)
@@ -185,8 +293,8 @@ class Engine:
         z.ages.append(0)
 
         for child, column, used, branch in (  # the children's edges
-            (x, x_column, alignment.used_x, self.branches[0]),
-            (y, y_column, alignment.used_y, self.branches[1]),
+            (x, x_column, alignment.used_x, branches[0]),
+            (y, y_column, alignment.used_y, branches[1]),
         ):
             for (k, i), weight in child.weights.items():
                 u, v = column[k], column[i]
@@ -201,7 +309,7 @@ class Engine:
                     old = child.usage.get((k, i), Usage())
                     usage = Usage(old.unused + 1, old.length + branch, old.skipped)
 
-                if self.pruning is not None and not self.pruning.keeps(usage):
+                if pruning is not None and not pruning.keeps(usage):
                     continue
 
                 z.usage[u, v] = usage
@@ -210,33 +318,90 @@ class Engine:
                     z.weights[u, v] = 0.0
 
                 else:
-                    z.weights[u, v] = weight + self.scores.unused
+                    z.weights[u, v] = weight + scores.unused
 
         for t, ((a, b), (c, d)) in enumerate(pairwise(columns), 2):  # new edges
+            # noinspection unreachable-code
             if (b is None and c is None) or (a is None and d is None):
                 z.weights[t - 1, t] = 0.0
 
-        if self.pruning is not None:
-            self.pruning.cut_fragments(z, alignment)
+        if pruning is not None:
+            pruning.cut_fragments(z, alignment)
 
         return z
 
-    def complete(self) -> Results:
-        self.search()
-        self.align()
-        self.graph()
+    @staticmethod
+    def load_pagan(pagan: PAGAN) -> RunPGANResults:
+        return RunPGANResults(pagan)
 
-        return Results(
-            source=(self.x, self.y), scores=self.scores,
-            parent=self.z, score=self.score, alignment=self.alignment
+    @staticmethod
+    def load_data(
+        source: tuple[Graph, Graph], *,
+        scores: Scores,
+        pruning: Pruning | None = None,
+        branches: tuple[float, float] = (0.0, 0.0)
+    ) -> RunPGANResults:
+        return RunPGANResults.load(
+            source=source, scores=scores,
+            pruning=pruning, branches=branches
         )
 
 
+@dataclass(slots=True, frozen=True)
+class RunPGANResults:
+
+    pagan: PAGAN
+
+    def search(self) -> Iterable[SearchState]:
+        yield from RunPAGAN.search(**self.pagan.search_data)
+
+    def align(self) -> Iterable[AlignmentState]:
+        yield from RunPAGAN.align(**self.pagan.align_data)
+
+    def parent(self) -> Graph:
+        return RunPAGAN.parent(**self.pagan.parent_data)
+
+    def complete_search(self):
+        for _ in self.search():
+            pass
+
+    def complete_align(self):
+        for _ in self.align():
+            pass
+
+    def complete(self):
+        self.complete_search()
+        self.complete_align()
+        self.parent()
+
+    @classmethod
+    def load(
+        cls,
+        source: tuple[Graph, Graph], *,
+        scores: Scores,
+        pruning: Pruning | None = None,
+        branches: tuple[float, float] = (0.0, 0.0)
+    ) -> RunPGANResults:
+        pagan = PAGAN(
+            source, scores=scores,
+            pruning=pruning, branches=branches,
+            tables={}, pointers={},
+            parent=Graph(), alignment=Alignment()
+        )
+
+        return cls(pagan)
+
+
 def complete(
-    x: Graph,
-    y: Graph,
+    source: tuple[Graph, Graph], *,
     scores: Scores,
     pruning: Pruning | None = None,
     branches: tuple[float, float] = (0.0, 0.0)
-) -> Results:
-    return Engine(scores=scores, x=x, y=y, pruning=pruning, branches=branches).complete()
+) -> PAGAN:
+    runner = RunPAGAN.load_data(
+        source=source, scores=scores,
+        pruning=pruning, branches=branches
+    )
+    runner.complete()
+
+    return runner.pagan

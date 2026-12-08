@@ -7,7 +7,7 @@ from pagan.graph import Graph
 from pagan.score import Scores
 from pagan.tree import Tree, Branches
 from pagan.utils import leaf_rows
-from pagan.alignment.engine import Results, complete
+from pagan.alignment.engine import PAGAN, complete
 from pagan.alignment.pruning import Pruning
 
 
@@ -21,7 +21,7 @@ __all__ = [
 class MultipleResults:
 
     rows: dict[str, str]  # the multiple alignment
-    steps: list[Results]  # one for every inner node of the tree, the root last
+    steps: list[PAGAN]  # one for every inner node of the tree, the root last
 
 
 def complete_tree(
@@ -43,7 +43,7 @@ def complete_tree(
         raise ValueError("the tree and the sequences must have the same names")
 
     graphs = {name: Graph.plain(sequence, alphabet) for name, sequence in sequences.items()}
-    steps: list[Results] = []
+    steps: list[PAGAN] = []
 
     def align(node: Tree) -> tuple[Graph, dict[str, str]]:
         if not node.children:
@@ -55,7 +55,10 @@ def complete_tree(
         lengths = branch_length(left, branches), branch_length(right, branches)
 
         step_scores = scores if isinstance(scores, Scores) else scores(distance(*lengths))
-        step = complete(x, y, step_scores, pruning, (lengths[0] or 0.0, lengths[1] or 0.0))
+        step = complete(
+            (x, y), scores=step_scores,
+            pruning=pruning, branches=(lengths[0] or 0.0, lengths[1] or 0.0)
+        )
         steps.append(step)
 
         return step.parent, leaf_rows(x_rows, y_rows, step.alignment.columns)

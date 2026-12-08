@@ -1,7 +1,7 @@
 # utils.py
 
 from typing import Iterable, Mapping
-from collections import Counter
+from collections import Counter, deque
 
 from pagan.score import BASES
 from pagan.types import Column
@@ -25,7 +25,7 @@ def frequencies(sequences: Iterable[str]) -> dict[str, float]:
 
 
 def leaf_rows(
-    x_rows: Mapping[str, str], y_rows: Mapping[str, str], columns: list[Column]
+    x_rows: Mapping[str, str], y_rows: Mapping[str, str], columns: deque[Column]
 ) -> dict[str, str]:
     """The multiple alignment of the leaves below the parent (Section 8)."""
     rows = {}
