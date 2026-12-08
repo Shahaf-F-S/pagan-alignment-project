@@ -29,7 +29,7 @@ class Pruning:
 
     max_unused: int = 10
     max_unused_length: float = 0.5
-    max_skips: int = 5
+    max_skips: int | float = 5
 
     def keeps(self, usage: Usage) -> bool:
         """Whether the parent takes over an edge with this history."""

@@ -377,13 +377,7 @@ $$
 
 **The multiple alignment of the leaves.** Each leaf $r$ with sequence $c_1 \dots c_n$ has the row $R(r) = c_1 \dots c_n$. For a leaf $r$ below $X$, and likewise below $Y$ with $b_t$:
 
-$$
-R_Z(r)_t =
-\begin{cases}
-R_X(r)_{a_t} & \text{if } a_t \neq - \\
-- & \text{otherwise}
-\end{cases}
-$$
+$R_Z(r)_t = \begin{cases} R_X(r)_{a_t} & \text{if } a_t \neq - \\ - & \text{otherwise} \end{cases}$
 
 $Z$ alone does not determine $\mathcal{A}$: aligning $X = $ `A` with $Y = $ `A` as `A-`/`-A` or as `-A`/`A-` gives the same $Z$. The maps $(a_t, b_t)$ must be kept with $Z$ to recover the multiple alignment.
 
