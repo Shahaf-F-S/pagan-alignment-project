@@ -340,11 +340,64 @@ def leaf_rows(
 	return rows
 
 
-def pagan_step(X: Graph, Y: Graph) -> tuple[Graph, list[Column], float]:
+def pagan_step(
+	X: Graph,
+	Y: Graph,
+) -> tuple[dict[Cell, float], dict[Cell, Cell], list[Cell], list[Column], Graph]:
 	value, back = fill_tables(X, Y)
 	end: Cell = ("M", X.n + 1, Y.n + 1)
 	path = traceback(back, end)
 	columns = read_columns(path)
 	Z = build_parent(X, Y, path, columns)
 
-	return Z, columns, value[end]
+	return value, back, path, columns, Z
+
+
+def print_tables(value: dict[Cell, float], back: dict[Cell, Cell], end: Cell) -> None:
+	_, last_i, last_j = end
+	tables: list[Table] = ["M", "GX", "GY"]
+
+	for T in tables:
+		print(f"{T}, with the backpointer of each cell:")
+
+		for i in range(last_i + 1):
+			for j in range(last_j + 1):
+				S, k, l = back.get((T, i, j), ("", "", ""))
+				print(f"{value.get((T, i, j), -inf):>5} {S:>2} {k:1} {l:1}", end=" |")
+
+			print()
+
+
+def main() -> None:
+	A, B, C = "ACGGTG", "ACCG", "GCTG"
+
+	# step 1: A with B
+	value, back, path, columns, AB = pagan_step(plain(A), plain(B))
+	rows = leaf_rows({"A": A}, {"B": B}, columns)
+	score = value[path[-1]]
+
+	print("Step 1: A with B")
+	print_tables(value, back, path[-1])
+	print(f"{score = }")
+	print(f"{path = }")
+	print(f"{columns = }")
+	print(f"{rows = }")
+	print(f"{AB = }")
+	print()
+
+	# step 2: their parent with C
+	value, back, path, columns, ABC = pagan_step(AB, plain(C))
+	rows = leaf_rows(rows, {"C": C}, columns)
+	score = value[path[-1]]
+
+	print("Step 2: AB with C")
+	print_tables(value, back, path[-1])
+	print(f"{score = }")
+	print(f"{path = }")
+	print(f"{columns = }")
+	print(f"{rows = }")
+	print(f"{ABC = }")
+
+
+if __name__ == "__main__":
+	main()
